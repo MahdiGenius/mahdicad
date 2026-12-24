@@ -157,9 +157,9 @@ export class App {
     window.addEventListener('pagehide', () => {
       this.flushAutosave();
     });
-    // Phones have the tool bar instead of the ribbon, and usually no F1 key.
-    const phone = matchMedia('(max-width: 599px)').matches;
-    this.cmdline.log(phone ? 'Ready. Pick a tool below, or type a command.' : 'Ready. Type a command, or pick a tool from the ribbon. Press F1 for help.', 'muted');
+    // Phones (upright or on their side) have the tool bar instead of the ribbon, and usually no F1 key.
+    const phone = matchMedia('(max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse)').matches;
+    this.cmdline.log(phone ? 'Ready. Pick a tool or type a command.' : 'Ready. Type a command, or pick a tool from the ribbon. Press F1 for help.', 'muted');
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
   }
 
@@ -1201,8 +1201,8 @@ export class App {
       );
     }
     bar.append(
-      h('button.pb-btn.pb-cmd', { type: 'button', onClick: () => this.cmdline.submit() }, icon('check', 20), h('span', 'Enter')),
-      h('button.pb-btn.pb-cmd', { type: 'button', onClick: () => this.editor.cancel() }, icon('x', 20), h('span', 'Cancel')),
+      h('button.pb-btn.pb-cmd.pb-enter', { type: 'button', onClick: () => this.cmdline.submit() }, icon('check', 20), h('span', 'Enter')),
+      h('button.pb-btn.pb-cmd.pb-cancel', { type: 'button', onClick: () => this.editor.cancel() }, icon('x', 20), h('span', 'Cancel')),
     );
   }
 

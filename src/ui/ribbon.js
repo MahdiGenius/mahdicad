@@ -47,8 +47,8 @@ export class Ribbon {
     this.renderTabs();
     this.renderBody();
     new ResizeObserver(() => this.fit()).observe(this.body);
-    // A short window (a phone held sideways) has no room for the panels next to
-    // a drawing: there the ribbon is minimized and opens from its tabs, until
+    // A short window on a computer has no room for the panels next to a
+    // drawing: there the ribbon is minimized and opens from its tabs, until
     // the window is tall again or the user expands it.
     const short = window.matchMedia?.('(max-height: 480px) and (min-width: 600px)');
     const fitHeight = () => {

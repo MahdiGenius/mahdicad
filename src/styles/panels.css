@@ -734,3 +734,21 @@ body > .welcome-notice {
     top: 8px;
   }
 }
+
+/* A phone held sideways: top left, clear of the navigation bar on the right. */
+@media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  .welcome-notice {
+    left: 8px;
+    right: auto;
+    top: 8px;
+    width: min(360px, calc(100% - 88px));
+  }
+  .workspace.dock-open .welcome-notice {
+    width: min(360px, calc(100% - var(--dock-w, 0px) - 32px));
+  }
+  /* A palette leaves some drawing in view instead of taking over the workspace. */
+  .dock.wide {
+    min-width: 0;
+    width: min(440px, 58vw) !important;
+  }
+}

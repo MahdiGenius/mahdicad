@@ -1391,7 +1391,11 @@ body.clean-screen .app-root {
 
 /* Phone -------------------------------------------------------------------------------------- */
 
-@media (max-width: 599px) {
+/* Portrait phones, narrow windows and landscape phones (touch screens too short for
+   the desktop ribbon and status bar) all use the same touch shell: compact title
+   bar with the app menu, tool bar, large navigation buttons, no ViewCube. */
+
+@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
   .app-root {
     grid-template-rows: var(--titlebar-h) 0 auto 1fr 0 auto;
   }
@@ -1525,9 +1529,9 @@ body.clean-screen .app-root {
   }
 }
 
-/* Short viewports (a phone on its side, a small window) ----------------------- */
+/* Short desktop windows (a small window on a computer) ----------------------- */
 
-@media (max-height: 560px) and (min-width: 600px) {
+@media (max-height: 560px) and (min-width: 600px) and (pointer: fine) {
   /* Rows size to their content so a hidden drawing-tab bar leaves no gap. */
   .app-root {
     grid-template-rows: var(--titlebar-h) auto auto 1fr auto auto;
@@ -1552,7 +1556,7 @@ body.clean-screen .app-root {
     font-size: 15px;
     letter-spacing: 1px;
   }
-  /* A row under the ViewCube, so the docked command line never covers it. */
+  /* A row under the ViewCube, clear of the docked command line. */
   .viewnav {
     flex-direction: row;
     top: 82px;
@@ -1572,28 +1576,120 @@ body.clean-screen .app-root {
   }
 }
 
-@media (max-height: 400px) and (min-width: 600px) {
+@media (max-height: 400px) and (min-width: 600px) and (pointer: fine) {
   .viewcube {
     top: 4px;
     width: 56px;
     height: 56px;
   }
-  /* Still a row right under the smaller ViewCube: touch screens have no wheel to zoom with. */
   .viewnav {
     top: 64px;
   }
 }
 
-@media (max-height: 300px) and (min-width: 600px) {
+@media (max-height: 300px) and (min-width: 600px) and (pointer: fine) {
   .viewnav {
     display: none;
+  }
+}
+
+/* Landscape phone ------------------------------------------------------------------------------
+   Held sideways a phone has width to spare but very little height, so the tool bar
+   becomes a rail down the left edge, under the thumb. The drawing keeps the rows the
+   desktop ribbon and status bar would have used. */
+
+@media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  .app-root {
+    --titlebar-h: 42px;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: var(--titlebar-h) auto minmax(0, 1fr);
+  }
+  .app-root > .titlebar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .app-root > .docbar {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  /* One drawing: its name is already in the title bar, so give the row to the drawing. */
+  .app-root > .docbar.single {
+    display: none;
+  }
+  .app-root > .workspace {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .app-root > .phonebar {
+    grid-column: 1;
+    grid-row: 2 / -1;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: 2px;
+    width: 64px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+  .pb-btn {
+    flex: 0 0 auto;
+    min-height: 50px;
+    padding: 5px 2px;
+    font-size: 11px;
+  }
+  .pb-btn .icon {
+    width: 22px;
+    height: 22px;
+  }
+  .phonebar.in-command {
+    justify-content: center;
+    gap: 8px;
+  }
+  .phonebar.in-command .pb-cmd {
+    flex: 0 1 96px;
+    min-height: 64px;
+    font-size: 13px;
+  }
+  .phonebar.in-command .pb-enter {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .cmd-line {
+    min-height: 40px;
+    padding: 2px 6px;
+  }
+  .cmd-suggest {
+    max-height: 46vh;
+    overflow-y: auto;
+  }
+  /* A palette over the right of the drawing keeps the command line and navigation clear of it. */
+  .workspace.dock-open .cmdline {
+    right: var(--dock-w, 0px);
+  }
+  .workspace.dock-open .viewnav {
+    right: calc(var(--dock-w, 0px) + 8px);
+  }
+  body.clean-screen .app-root {
+    grid-template-rows: 0 0 minmax(0, 1fr);
   }
 }
 
 /* A landscape phone with the on-screen keyboard open leaves only a sliver of
    height. Keep the drawing strip and the command line; hide the bars so what
    is being typed stays in view. */
-@media (max-height: 180px) and (min-width: 600px) {
+@media (max-height: 180px) and (orientation: landscape) {
+  .viewcube,
+  .viewnav,
+  .vp-controls {
+    display: none;
+  }
+  .cmd-line {
+    min-height: 32px;
+  }
+}
+
+@media (max-height: 180px) and (min-width: 600px) and (orientation: landscape) and (pointer: fine) {
   .app-root {
     grid-template-rows: 0 0 0 1fr 0 auto;
   }
@@ -1603,12 +1699,18 @@ body.clean-screen .app-root {
   .app-root > .statusbar {
     display: none !important;
   }
-  .viewcube,
-  .viewnav,
-  .vp-controls {
-    display: none;
+}
+
+@media (max-height: 180px) and (orientation: landscape) and (pointer: coarse) {
+  .app-root {
+    grid-template-columns: 0 minmax(0, 1fr);
+    grid-template-rows: 0 0 minmax(0, 1fr);
   }
-  .cmd-line {
-    min-height: 32px;
+  .app-root > .titlebar,
+  .app-root > .ribbon,
+  .app-root > .docbar,
+  .app-root > .statusbar,
+  .app-root > .phonebar {
+    display: none !important;
   }
 }
