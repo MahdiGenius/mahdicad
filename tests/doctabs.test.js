@@ -49,4 +49,21 @@ describe('drawing tabs', () => {
     el.remove();
     other.remove();
   });
+  it('mark the bar as single-drawing so short screens can hide it', () => {
+    const bar = document.createElement('div');
+    const tabs = document.createElement('div');
+    bar.append(tabs);
+    document.body.append(bar);
+    const mk = (name) => ({ name, drawing: { modified: false }, file: null });
+    const a = mk('A');
+    const b = mk('B');
+    const app = { docs: [a], doc: a };
+    renderDocTabs(app, tabs);
+    expect(bar.classList.contains('single')).toBe(true);
+    app.docs = [a, b];
+    app.doc = b;
+    renderDocTabs(app, tabs);
+    expect(bar.classList.contains('single')).toBe(false);
+    bar.remove();
+  });
 });

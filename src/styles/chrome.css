@@ -1408,7 +1408,6 @@ body.clean-screen .app-root {
     display: inline-flex !important;
   }
   .titlebar {
-    grid-template-columns: auto 1fr auto;
     padding: 0 4px;
   }
   .title {
@@ -1529,6 +1528,17 @@ body.clean-screen .app-root {
 /* Short viewports (a phone on its side, a small window) ----------------------- */
 
 @media (max-height: 560px) and (min-width: 600px) {
+  /* Rows size to their content so a hidden drawing-tab bar leaves no gap. */
+  .app-root {
+    grid-template-rows: var(--titlebar-h) auto auto 1fr auto auto;
+  }
+  .app-root > .docbar {
+    height: var(--doctabs-h);
+  }
+  /* One drawing: its name is already in the title bar, so give the row to the drawing. */
+  .docbar.single {
+    display: none;
+  }
   .viewcube {
     top: 6px;
     right: 8px;
@@ -1568,6 +1578,13 @@ body.clean-screen .app-root {
     width: 56px;
     height: 56px;
   }
+  /* Still a row right under the smaller ViewCube: touch screens have no wheel to zoom with. */
+  .viewnav {
+    top: 64px;
+  }
+}
+
+@media (max-height: 300px) and (min-width: 600px) {
   .viewnav {
     display: none;
   }

@@ -150,6 +150,9 @@ export function renderDocTabs(app, el) {
   // (Delete erases the selection instead of closing the tab).
   const focused = document.activeElement;
   const hadFocus = el.contains(focused) && focusVisible(focused);
+  // Short screens hide the bar while one drawing is open (the title bar already
+  // names it); it comes back as soon as a second drawing is there to switch to.
+  el.parentElement?.classList.toggle('single', app.docs.length < 2);
   clear(el);
   app.docs.forEach((doc, i) => {
     const active = doc === app.doc;
