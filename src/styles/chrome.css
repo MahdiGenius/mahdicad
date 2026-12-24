@@ -1589,3 +1589,26 @@ body.clean-screen .app-root {
     display: none;
   }
 }
+
+/* A landscape phone with the on-screen keyboard open leaves only a sliver of
+   height. Keep the drawing strip and the command line; hide the bars so what
+   is being typed stays in view. */
+@media (max-height: 180px) and (min-width: 600px) {
+  .app-root {
+    grid-template-rows: 0 0 0 1fr 0 auto;
+  }
+  .app-root > .titlebar,
+  .app-root > .ribbon,
+  .app-root > .docbar,
+  .app-root > .statusbar {
+    display: none !important;
+  }
+  .viewcube,
+  .viewnav,
+  .vp-controls {
+    display: none;
+  }
+  .cmd-line {
+    min-height: 32px;
+  }
+}
