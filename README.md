@@ -1,0 +1,121 @@
+<p align="center">
+  <img src="assets/icon-128.png" alt="MahdiCAD icon" width="112" height="112" />
+</p>
+
+<h1 align="center">MahdiCAD</h1>
+
+<p align="center"><strong>Free 2D drafting and design in the browser — for students, on phones, tablets and computers.</strong></p>
+
+MahdiCAD is an open-source 2D CAD application that runs entirely in the web
+browser. Draw precise plans and parts, dimension and hatch them, organize
+drawings with layers and blocks, and open, edit and save **DWG** and **DXF**
+files. It works offline after the first visit, installs as an app (PWA), needs
+no account, and is free for everyone.
+
+The interface follows the modern AutoCAD layout: a dark theme, a ribbon with
+tabs, a command line with autocomplete and coordinate entry, object snaps,
+polar tracking, a status bar, drawing tabs and a navigation bar. The desktop
+layout is the reference; phones and tablets get a touch layout with the same
+tools and workflow.
+
+MahdiCAD is built for first-year computer techniques engineering students at
+Al-Safwa University and for anyone who wants to learn and practise drafting
+without a licence or an installation.
+
+## Features
+
+- **Precise input** — command line with autocomplete, clickable options,
+  history and repeat; coordinates as `x,y`, `@dx,y`, `@distance<angle`, direct
+  distance entry, and feet-and-inches input.
+- **Object snaps** — endpoint, midpoint, center, geometric center, node,
+  quadrant, intersection, insertion, perpendicular, tangent and nearest, with
+  markers and labels; polar tracking, ortho, object snap tracking, grid snap
+  and dynamic input.
+- **Drawing** — lines, polylines (arcs, widths), rectangles, polygons, circles,
+  arcs, ellipses, splines, points, construction lines, rays, donuts and
+  revision clouds.
+- **Editing** — move, copy, rotate, scale, mirror, offset, trim, extend,
+  fillet, chamfer, rectangular and polar arrays, stretch, break, join, explode,
+  lengthen, align, match properties and draw order; grips and rollover
+  highlighting; window and crossing selection.
+- **Annotation** — text and multiline text, linear, aligned, angular, radius,
+  diameter and ordinate dimensions, leaders, text and dimension styles.
+- **Hatching** — pick-point boundaries with islands, solid fills and pattern
+  hatching with scale and angle.
+- **Layers and blocks** — layer manager (color, linetype, lineweight, freeze,
+  lock, plot), layer tools, blocks with thumbnails, insert with scale and
+  rotation, properties palette.
+- **Files** — open DWG (R13–R2018) and DXF; save as DWG or DXF; export PDF,
+  PNG and SVG; plot to PDF or PNG on standard paper sizes, fit or to scale.
+- **Offline and installable** — an offline app shell (service worker) plus
+  IndexedDB recovery copies of open drawings; install it from the browser on
+  Android, iPhone/iPad and desktop.
+- **Devices** — desktop layout, touch support (tap to pick, drag to pan, pinch
+  to zoom), light and dark themes.
+
+## Quick start
+
+Requires Node.js 22.12 or later.
+
+```sh
+npm install
+npm run dev        # start the development server
+npm test           # run the test suite (Vitest)
+npm run build      # production build into dist/
+npm run preview    # serve the production build locally
+```
+
+Open `/?sample` to start with a sample drawing.
+
+## Deploying (Cloudflare Pages)
+
+The production build is a static site (`dist/`), so it can be hosted anywhere.
+The project is set up for Cloudflare Pages connected to GitHub:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Node version | 22 or later |
+
+`public/_headers` sets long-lived caching for hashed build assets and
+no-cache for `index.html` and `sw.js`, so updates reach users promptly.
+
+## Project structure
+
+```
+index.html              page shell, manifest and theme bootstrap
+public/                 static files served as-is: manifest, service worker,
+                        icons, favicon, _headers
+src/
+  main.js               boot
+  brand.js              application name, version, repository link
+  app.js                open drawings, panels, files, settings, theme, keys
+  core/                 framework-free model (unit tested): drawing, schema,
+                        spatial index, tessellation, geometry kernel, text,
+                        dimensions, hatches, units
+  render/               WebGL2 renderer: GPU buffers, lineweights, linestyles
+  editor/               interaction: prompts, snapping, selection, grips,
+                        commands
+  io/                   DWG, DXF, PDF, SVG, PNG, device files, IndexedDB
+  ui/                   ribbon, command line, palettes, dialogs, menus
+  styles/               design tokens and component styles
+tests/                  Vitest suites, including command integration tests
+assets/branding/        MahdiCAD icon sources (SVG)
+scripts/build-icons.mjs builds the PNG/ICO icons (`npm run icons`)
+```
+
+## License and attribution
+
+MahdiCAD is licensed under the **GNU Affero General Public License v3.0**
+(AGPL-3.0-only). See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+
+It is based on the open-source **CAD** application from
+[HeyPuter/everything](https://github.com/HeyPuter/everything/tree/main/src/cad)
+(AGPL-3.0-only), used as a starting point at commit
+`29453aee8ca22aa6128d7eb7a5e91353de000631`; the Puter cloud integration and
+branding were removed for MahdiCAD. The full corresponding source of MahdiCAD
+is this repository.
+
+AutoCAD is a trademark of Autodesk, Inc. MahdiCAD is not affiliated with or
+endorsed by Autodesk.
