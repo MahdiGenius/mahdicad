@@ -86,6 +86,24 @@ export function buildShell(app) {
     'p.sr-only#canvas-help',
     'Use the mouse or touch to pick points and select objects. Type commands such as LINE or CIRCLE and press Enter. Coordinates can be typed as x,y or @distance<angle.',
   );
+  // Viewport controls, top left of the drawing area, as in AutoCAD: [-][Top][2D Wireframe].
+  const viewportControls = h(
+    'div.vp-controls',
+    h('button.vp-btn', { type: 'button', 'aria-label': 'Zoom extents', 'data-tip': 'Zoom extents', onClick: () => app.editor?.zoomExtents() }, '[-]'),
+    h('span.vp-btn', { title: 'Top view' }, '[Top]'),
+    h('span.vp-btn', { title: '2D Wireframe' }, '[2D Wireframe]'),
+  );
+  // ViewCube, top right of the drawing area: a compass ring and the TOP face. Clicking it returns to the home view.
+  const viewcube = h('button.viewcube', { type: 'button', 'aria-label': 'Home view', 'data-tip': 'Home view', 'data-tip-desc': 'Zoom to the drawing extents', onClick: () => app.editor?.zoomExtents() });
+  viewcube.innerHTML =
+    '<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
+    '<circle class="vc-ring" cx="60" cy="60" r="49"/>' +
+    '<g class="vc-letter"><text x="60" y="15.5" text-anchor="middle">N</text><text x="108" y="63.5" text-anchor="middle">E</text><text x="60" y="111" text-anchor="middle">S</text><text x="12" y="63.5" text-anchor="middle">W</text></g>' +
+    '<rect class="vc-base" x="27" y="27" width="66" height="66" rx="2"/>' +
+    '<rect class="vc-face" x="33.5" y="33.5" width="53" height="53" rx="1"/>' +
+    '<path class="vc-shade" d="M27 27h66l-6.5 6.5h-53zM27 93h66l-6.5-6.5h-53z"/>' +
+    '<text class="vc-top" x="60" y="63.8" text-anchor="middle">TOP</text>' +
+    '</svg>';
   const nav = h(
     'div.viewnav',
     { role: 'toolbar', 'aria-label': 'Navigation', 'aria-orientation': 'vertical' },
@@ -96,7 +114,7 @@ export function buildShell(app) {
     navBtn(app, 'zoom-out', 'Zoom out', () => app.editor.zoomBy(1 / 1.6)),
   );
   const emptyState = h('div.empty-state', { hidden: true });
-  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, nav, emptyState);
+  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, viewportControls, viewcube, nav, emptyState);
 
   // Dock with palettes
   const dockTabs = h('div.dock-tabs', { role: 'tablist', 'aria-label': 'Palettes' });

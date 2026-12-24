@@ -199,7 +199,7 @@ export async function exportDialog(app) {
     const items = recordDrawing(app, { area, tol: exportTolerance(kind, area, Number(width.value)) });
     const monochrome = mono.querySelector('input').checked;
     const lineweights = lw.querySelector('input').checked;
-    const background = bg.value === 'white' ? '#ffffff' : bg.value === 'dark' ? '#1f242c' : null;
+    const background = bg.value === 'white' ? '#ffffff' : bg.value === 'dark' ? '#212830' : null;
     let blob, ext;
     if (kind === 'svg') {
       blob = new Blob([exportSvg(items, { area, monochrome, lineweights, background, width: 1600 })], { type: 'image/svg+xml' });

@@ -934,16 +934,17 @@ export class App {
     else root.dataset.theme = this.themePref;
     const dark = this.themePref === 'dark' || (this.themePref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
     const cs = getComputedStyle(root);
-    const bg = parseCssColor(cs.getPropertyValue('--bg-canvas').trim()) ?? (dark ? [31, 36, 44] : [255, 255, 255]);
+    const bg = parseCssColor(cs.getPropertyValue('--bg-canvas').trim()) ?? (dark ? [33, 40, 48] : [255, 255, 255]);
     this.renderer?.setTheme({
       bg: bg.map((v) => v / 255),
       fg: dark ? [255, 255, 255] : [0, 0, 0],
-      gridMinor: dark ? [1, 1, 1, 0.045] : [0, 0, 0, 0.05],
-      gridMajor: dark ? [1, 1, 1, 0.1] : [0, 0, 0, 0.1],
-      axisX: dark ? [0.95, 0.42, 0.42, 0.5] : [0.8, 0.2, 0.2, 0.45],
-      axisY: dark ? [0.4, 0.85, 0.5, 0.5] : [0.15, 0.6, 0.3, 0.45],
-      highlight: dark ? [0.36, 0.6, 1, 1] : [0.12, 0.44, 0.92, 1],
-      hover: dark ? [0.36, 0.6, 1, 0.7] : [0.12, 0.44, 0.92, 0.7],
+      gridMinor: dark ? [1, 1, 1, 0.04] : [0, 0, 0, 0.05],
+      gridMajor: dark ? [1, 1, 1, 0.085] : [0, 0, 0, 0.1],
+      // AutoCAD's grid has no coloured axes: the zero lines are a little stronger.
+      axisX: dark ? [0.72, 0.78, 0.86, 0.22] : [0, 0, 0, 0.16],
+      axisY: dark ? [0.72, 0.78, 0.86, 0.22] : [0, 0, 0, 0.16],
+      highlight: dark ? [0.3, 0.66, 0.98, 1] : [0.12, 0.47, 0.8, 1],
+      hover: dark ? [0.3, 0.66, 0.98, 0.7] : [0.12, 0.47, 0.8, 0.7],
     });
     this.overlay?.readColors();
     this.editor?.drawOverlay();
@@ -1004,7 +1005,7 @@ export class App {
     /* the ResizeObserver handles size changes */
   }
 
-  /** Canvas edges covered by the floating command line and navigation bar, in px. */
+  /** Canvas edges covered by the docked command line, ViewCube and navigation bar, in px. */
   viewInsets() {
     const wrap = this.shell.canvasWrap.getBoundingClientRect();
     const ins = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -1012,19 +1013,20 @@ export class App {
     const line = this.cmdline.line.getBoundingClientRect();
     if (line.height) ins.bottom = Math.max(0, wrap.bottom - line.top);
     const nav = this.shell.nav.getBoundingClientRect();
-    if (nav.width) ins.right = Math.max(0, wrap.right - nav.left);
+    const cube = this.shell.canvasWrap.querySelector('.viewcube')?.getBoundingClientRect();
+    let right = nav.width ? nav.left : Infinity;
+    if (cube?.width) right = Math.min(right, cube.left);
+    if (right !== Infinity) ins.right = Math.max(0, wrap.right - right);
     return ins;
   }
 
-  /** How far to raise the UCS icon so the command line does not cover it, in px. */
+  /** How far to raise the UCS icon so the docked command line does not cover it, in px. */
   ucsLift() {
     const wrap = this.shell.canvasWrap.getBoundingClientRect();
     const line = this.cmdline.line.getBoundingClientRect();
     // The icon and its X label take about 80 px from the canvas's left edge.
     if (!line.height || line.left - wrap.left > 80) return 0;
-    // Also clear the recent messages shown above the line (at most 72 px, see
-    // .cmd-history in chrome.css), so the icon doesn't jump as they come and go.
-    return Math.max(0, wrap.bottom - line.top - 14 + 72);
+    return Math.max(0, wrap.bottom - line.top + 8);
   }
 
   focusCanvas() {
@@ -1662,9 +1664,10 @@ function saveJSON(key, value) {
 function loadTheme() {
   try {
     const t = localStorage.getItem(THEME_KEY);
-    return t === 'light' || t === 'dark' ? t : 'system';
+    // The dark drafting theme is the default; Light and System are opt-in.
+    return t === 'light' || t === 'system' || t === 'dark' ? t : 'dark';
   } catch {
-    return 'system';
+    return 'dark';
   }
 }
 

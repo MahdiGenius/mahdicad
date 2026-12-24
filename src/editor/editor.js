@@ -1333,7 +1333,7 @@ export class Editor {
     this.viewChanged();
   }
 
-  /** Fit a box into the view, clear of the floating command line and navigation bar (ui.viewInsets). */
+  /** Fit a box into the view, clear of the docked command line, ViewCube and navigation bar (ui.viewInsets). */
   fitView(x0, y0, x1, y1, margin) {
     const c = this.camera;
     c.fit(x0, y0, x1, y1, margin);

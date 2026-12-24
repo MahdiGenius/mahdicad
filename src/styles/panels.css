@@ -680,10 +680,10 @@
 /* Welcome notice --------------------------------------------------------------------------- */
 
 .welcome-notice {
-  /* Top left of the canvas, clear of the command line and navigation bar. */
+  /* Top left of the canvas, below the viewport controls and clear of the command line. */
   position: absolute;
-  left: 16px;
-  top: 16px;
+  left: 12px;
+  top: 42px;
   z-index: 900;
   display: flex;
   gap: 10px;

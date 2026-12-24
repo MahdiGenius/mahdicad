@@ -8,18 +8,22 @@
     <title>MahdiCAD</title>
     <meta name="application-name" content="MahdiCAD" />
     <meta name="apple-mobile-web-app-title" content="MahdiCAD" />
-    <meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1e25" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#e8e8e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2a2a2a" media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/png" href="./icons/icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <script>
-      // Apply a forced theme before first paint to avoid a flash.
+      // Apply the theme before first paint to avoid a flash. MahdiCAD opens in
+      // the dark drafting theme unless the user chose Light or System.
       try {
         var t = localStorage.getItem('cad.theme');
-        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-      } catch (e) {}
+        if (t === 'light') document.documentElement.dataset.theme = 'light';
+        else if (t !== 'system') document.documentElement.dataset.theme = 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
     </script>
     <script type="module" src="/src/main.js"></script>
   </head>

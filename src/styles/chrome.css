@@ -46,7 +46,7 @@
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: 8px;
-  padding: 0 6px 0 4px;
+  padding: 0 6px 0 5px;
   padding-top: env(safe-area-inset-top);
   background: var(--bg-app);
   border-bottom: 1px solid var(--border);
@@ -68,9 +68,9 @@
 .app-btn {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 32px;
-  padding: 0 6px 0 4px;
+  gap: 1px;
+  height: 30px;
+  padding: 0 4px 0 2px;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
@@ -79,16 +79,19 @@
 
 .app-btn:hover {
   background: var(--bg-hover);
+  color: var(--fg);
 }
 
+/* The application button: the MahdiCAD badge, like AutoCAD's application logo at the top left. */
 .app-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-sm);
-  background: var(--accent-strong);
+  width: 25px;
+  height: 25px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #2c66a8 0%, #1a4476 55%, #123154 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 1px 1px rgba(0, 0, 0, 0.35);
   color: #fff;
 }
 
@@ -96,7 +99,7 @@
   display: flex;
   align-items: center;
   gap: 1px;
-  margin-left: 4px;
+  margin-left: 3px;
 }
 
 .qat-files {
@@ -107,13 +110,15 @@
 .qat-btn {
   width: 28px;
   height: 28px;
+  color: var(--fg-muted);
 }
 
 .qat-sep {
   width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--border);
+  height: 16px;
+  margin: 0 5px;
+  background: var(--border-soft);
+  opacity: 0.7;
 }
 
 .title {
@@ -132,24 +137,25 @@
   color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
+  letter-spacing: 0.1px;
 }
 
 .title-mod {
   font-size: var(--fs-xs);
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  font-weight: 400;
+  color: var(--fg-muted);
 }
 
+/* AutoCAD's info-centre search field. */
 .search-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 28px;
-  width: 220px;
-  padding: 0 6px 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  gap: 6px;
+  height: 26px;
+  width: 210px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
   background: var(--bg-input);
   color: var(--fg-faint);
   font-size: var(--fs-sm);
@@ -164,6 +170,14 @@
 .search-text {
   flex: 1;
   text-align: left;
+}
+
+.search-btn kbd {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--fg-faint);
+  opacity: 0.75;
 }
 
 .only-phone {
@@ -183,7 +197,7 @@
   display: flex;
   align-items: flex-end;
   height: var(--tabs-h);
-  padding: 0 6px;
+  padding: 0 8px;
   background: var(--bg-app);
   border-bottom: 1px solid var(--border);
 }
@@ -191,7 +205,7 @@
 .rb-tabs {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: 1px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -202,11 +216,11 @@
 
 .rb-tab {
   position: relative;
-  height: 26px;
-  padding: 0 12px;
+  height: 27px;
+  padding: 0 13px;
   border: 1px solid transparent;
   border-bottom: 0;
-  border-radius: var(--r-md) var(--r-md) 0 0;
+  border-radius: 3px 3px 0 0;
   background: transparent;
   color: var(--fg-muted);
   font-size: var(--fs-sm);
@@ -217,13 +231,14 @@
 
 .rb-tab:hover {
   color: var(--fg);
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
 
 .rb-tab[aria-selected='true'] {
   background: var(--bg-chrome);
-  border-color: var(--border);
+  border-color: transparent;
   color: var(--fg);
+  font-weight: 600;
 }
 
 .rb-tab.contextual {
@@ -242,6 +257,7 @@
   width: 24px;
   height: 24px;
   margin-bottom: 2px;
+  color: var(--fg-muted);
 }
 
 .rb-body {
@@ -293,12 +309,12 @@
 
 .rb-scroll.prev {
   left: 0;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border-soft);
 }
 
 .rb-scroll.next {
   right: 0;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-soft);
 }
 
 .rb-scroll:hover {
@@ -319,8 +335,8 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  border-right: 1px solid var(--border);
-  padding: 4px 4px 0;
+  border-right: 1px solid color-mix(in srgb, var(--border-soft) 75%, transparent);
+  padding: 4px 5px 0;
 }
 
 .rb-panel-body {
@@ -336,10 +352,10 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 20px;
+  height: 21px;
   padding: 0 6px;
   font-size: var(--fs-xs);
-  color: var(--fg-faint);
+  color: var(--fg-muted);
   white-space: nowrap;
   border: 0;
   background: transparent;
@@ -378,12 +394,14 @@ button.rb-panel-title:hover {
 
 .rb-lg .icon {
   color: var(--fg);
+  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--bg-canvas) 55%, transparent));
 }
 
 .rb-lg-label {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   line-height: 1.15;
   text-align: center;
+  color: var(--fg);
 }
 
 .rb-lg-wrap.split .rb-lg {
@@ -401,15 +419,17 @@ button.rb-panel-title:hover {
   place-items: center;
 }
 
+/* Ribbon buttons light up with a soft, bordered tile on hover, as in AutoCAD. */
 .rb-lg:hover,
 .rb-lg-arrow:hover,
 .rb-sm:hover,
 .rb-sm-arrow:hover {
   background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
 .rb-lg-wrap.split:hover {
-  outline: 1px solid var(--border);
+  outline: 1px solid var(--border-soft);
   outline-offset: -1px;
 }
 
@@ -446,7 +466,7 @@ button.rb-panel-title:hover {
 .rb-sm {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 22px;
   padding: 0 6px 0 4px;
   border: 0;
@@ -455,6 +475,10 @@ button.rb-panel-title:hover {
   color: var(--fg);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+.rb-sm .icon {
+  color: var(--fg);
 }
 
 .rb-sm.icon-only {
@@ -638,7 +662,7 @@ button.rb-panel-title:hover {
 
 .docbar {
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
   gap: 2px;
   padding: 0 6px;
   background: var(--bg-app);
@@ -648,8 +672,9 @@ button.rb-panel-title:hover {
 
 .doctabs {
   display: flex;
-  align-items: stretch;
-  gap: 2px;
+  align-items: flex-end;
+  gap: 1px;
+  height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
@@ -659,15 +684,24 @@ button.rb-panel-title:hover {
   display: none;
 }
 
+/* AutoCAD-style drawing tabs: the active file is a lighter tab with a blue top edge. */
 .doctab {
+  position: relative;
   display: flex;
   align-items: center;
+  height: 24px;
   max-width: 220px;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
 }
 
 .doctab.active {
-  border-bottom-color: var(--accent);
+  height: 27px;
+  background: var(--bg-chrome);
+  border-color: var(--border);
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .doctab-btn {
@@ -685,11 +719,11 @@ button.rb-panel-title:hover {
 
 .doctab.active .doctab-btn {
   color: var(--fg);
-  font-weight: 500;
+  font-weight: 600;
 }
 
-.doctab:hover {
-  background: var(--bg-hover);
+.doctab:hover:not(.active) {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 
 .doctab-name {
@@ -699,21 +733,24 @@ button.rb-panel-title:hover {
 }
 
 .doctab-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--fg-muted);
+  background: var(--accent);
   flex: none;
 }
 
 .doctab-close {
-  margin-right: 4px;
+  margin-right: 3px;
+  color: var(--fg-muted);
 }
 
 .doctab-new {
   align-self: center;
   width: 26px;
   height: 26px;
+  margin-left: 2px;
+  color: var(--fg-muted);
 }
 
 /* Workspace and canvas ------------------------------------------------------------ */
@@ -768,22 +805,127 @@ button.rb-panel-title:hover {
   }
 }
 
+/* Viewport controls, top left of the drawing area: [-][Top][2D Wireframe]. */
+.vp-controls {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.vp-btn {
+  pointer-events: auto;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--canvas-overlay-fg);
+  font: 500 var(--fs-xs) / 1 var(--font-ui);
+  opacity: 0.85;
+  text-shadow: 0 1px 1px color-mix(in srgb, var(--bg-canvas) 75%, transparent);
+}
+
+button.vp-btn:hover {
+  opacity: 1;
+  background: var(--canvas-overlay-bg);
+}
+
+/* ViewCube, top right of the drawing area. */
+.viewcube {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 1;
+  width: 88px;
+  height: 88px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--canvas-overlay-fg);
+}
+
+.viewcube svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vc-ring {
+  fill: color-mix(in srgb, var(--bg-canvas) 55%, transparent);
+  stroke: var(--canvas-overlay-border);
+  stroke-width: 1.2;
+}
+
+.vc-letter {
+  fill: var(--canvas-overlay-fg);
+  font: 600 11px var(--font-ui);
+  opacity: 0.82;
+}
+
+.vc-base {
+  fill: color-mix(in srgb, var(--canvas-overlay-fg) 32%, var(--bg-canvas));
+  stroke: color-mix(in srgb, var(--bg-canvas) 55%, #000);
+  stroke-width: 1;
+}
+
+.vc-face {
+  fill: color-mix(in srgb, var(--canvas-overlay-fg) 50%, var(--bg-canvas));
+  stroke: color-mix(in srgb, var(--canvas-overlay-fg) 72%, var(--bg-canvas));
+  stroke-width: 1;
+}
+
+.vc-shade {
+  fill: rgba(0, 0, 0, 0.18);
+}
+
+.vc-top {
+  fill: var(--fg);
+  font: 700 13px var(--font-ui);
+  letter-spacing: 1.2px;
+}
+
+.viewcube:hover .vc-ring,
+.viewcube:focus-visible .vc-ring {
+  stroke: var(--accent);
+}
+
+.viewcube:hover .vc-face,
+.viewcube:focus-visible .vc-face {
+  fill: color-mix(in srgb, var(--accent) 32%, var(--canvas-overlay-fg));
+}
+
+/* Navigation bar, under the ViewCube. */
 .viewnav {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 102px;
+  right: 37px;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--canvas-overlay-border);
+  border-radius: 4px;
+  background: var(--canvas-overlay-bg);
 }
 
 .nav-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  color: var(--canvas-overlay-fg);
+}
+
+.viewnav .nav-btn:hover,
+.viewnav .nav-btn:focus-visible {
+  background: color-mix(in srgb, var(--canvas-overlay-fg) 18%, transparent);
+  color: var(--canvas-overlay-fg);
 }
 
 .empty-state {
@@ -827,12 +969,12 @@ button.rb-panel-title:hover {
 
 /* Command line --------------------------------------------------------------------- */
 
+/* The command line is docked along the bottom of the drawing area, as in AutoCAD. */
 .cmdline {
   position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  width: min(880px, calc(100% - 140px));
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   z-index: 2;
@@ -855,8 +997,8 @@ button.rb-panel-title:hover {
   display: none;
   width: fit-content;
   align-self: flex-start;
-  max-width: 100%;
-  margin-top: 2px;
+  max-width: calc(100% - 20px);
+  margin: 2px 0 0 10px;
   padding: 1px 8px;
   border-radius: var(--r-sm);
   background: var(--cmd-bg);
@@ -899,10 +1041,11 @@ button.rb-panel-title:hover {
   max-height: 240px;
   overflow-y: auto;
   pointer-events: auto;
-  padding: 6px 8px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  padding: 8px 14px;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+  border-radius: 0;
   background: var(--cmd-bg);
 }
 
@@ -918,11 +1061,12 @@ button.rb-panel-title:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 3px 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
+  min-height: 34px;
+  padding: 2px 8px 2px 4px;
+  border: 0;
+  border-top: 1px solid var(--border-strong);
   background: var(--cmd-bg);
+  backdrop-filter: blur(6px);
 }
 
 .cmd-btn {
@@ -971,7 +1115,7 @@ button.rb-panel-title:hover {
 }
 
 .cmd-line:focus-within {
-  border-color: var(--focus);
+  box-shadow: inset 0 1px 0 var(--focus);
 }
 
 .cmd-input {
@@ -1007,12 +1151,13 @@ button.rb-panel-title:hover {
 
 .cmd-suggest {
   list-style: none;
-  margin: 0 0 4px;
+  margin: 0 0 4px 8px;
   padding: 4px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
   background: var(--bg-elev);
   max-width: 420px;
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.28);
 }
 
 .cmd-sug {
@@ -1051,7 +1196,7 @@ button.rb-panel-title:hover {
   justify-content: space-between;
   gap: 8px;
   height: var(--status-h);
-  padding: 0 6px;
+  padding: 0 6px 0 0;
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: content-box;
   background: var(--bg-app);
@@ -1063,17 +1208,24 @@ button.rb-panel-title:hover {
 .sb-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  height: 100%;
   min-width: 0;
 }
 
+/* The Model layout tab at the left end, as in AutoCAD's layout bar. */
 .sb-model {
-  padding: 3px 10px;
-  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 16px;
   background: var(--bg-chrome);
-  border: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  box-shadow: inset 0 2px 0 var(--accent);
+  color: var(--fg);
   font-weight: 600;
   font-size: var(--fs-xs);
+  letter-spacing: 0.3px;
 }
 
 .sb-coords {
@@ -1115,9 +1267,9 @@ button.rb-panel-title:hover {
   height: 24px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 2px;
   background: transparent;
-  color: var(--fg-faint);
+  color: var(--fg-muted);
 }
 
 .sb-btn:hover,
@@ -1126,6 +1278,7 @@ button.rb-panel-title:hover {
   color: var(--fg);
 }
 
+/* Active drafting aids light up in AutoCAD's cyan-blue. */
 .sb-btn[aria-pressed='true'] {
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -1144,7 +1297,7 @@ button.rb-panel-title:hover {
   border: 0;
   background: transparent;
   color: var(--fg-faint);
-  border-radius: var(--r-sm);
+  border-radius: 2px;
   display: grid;
   place-items: center;
 }
@@ -1153,7 +1306,8 @@ button.rb-panel-title:hover {
   width: 1px;
   height: 16px;
   margin: 0 4px;
-  background: var(--border);
+  background: var(--border-soft);
+  opacity: 0.7;
 }
 
 /* Phone toolbar ------------------------------------------------------------------------ */
@@ -1200,35 +1354,38 @@ body.clean-screen .app-root {
   .rb-panel-title {
     height: 16px;
   }
-  .viewnav {
-    top: 8px;
-    right: 8px;
+  .vp-controls {
+    left: 8px;
+    top: 6px;
   }
-  .cmdline {
-    width: calc(100% - 80px);
+  .viewcube {
+    top: 6px;
+    right: 8px;
+    width: 80px;
+    height: 80px;
+  }
+  .viewnav {
+    top: 90px;
+    right: 31px;
   }
 }
 
-/* An overlaid palette leaves the command line and navigation bar uncovered. */
+/* An overlaid palette leaves the command line, ViewCube and navigation bar uncovered. */
 @media (min-width: 600px) and (max-width: 1023px) {
   .workspace.dock-open .cmdline {
-    left: 8px;
+    right: var(--dock-w, 0px);
+  }
+  .workspace.dock-open .viewcube {
     right: calc(var(--dock-w, 0px) + 8px);
-    width: auto;
-    transform: none;
   }
   .workspace.dock-open .viewnav {
-    right: calc(var(--dock-w, 0px) + 8px);
+    right: calc(var(--dock-w, 0px) + 31px);
   }
 }
 
 @media (max-width: 599px) {
   .workspace.dock-open .cmdline {
-    bottom: calc(var(--dock-h, 0px) + 8px);
-  }
-  /* The canvas left above the palette is short: messages stop before the navigation bar. */
-  .workspace.dock-open .cmd-history {
-    padding-right: 54px;
+    bottom: var(--dock-h, 0px);
   }
 }
 
@@ -1268,6 +1425,10 @@ body.clean-screen .app-root {
     padding: 0 4px;
     height: 34px;
   }
+  .viewcube,
+  .vp-controls {
+    display: none;
+  }
   .viewnav {
     top: 8px;
     right: 8px;
@@ -1276,15 +1437,9 @@ body.clean-screen .app-root {
     width: 38px;
     height: 38px;
   }
-  .cmdline {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    width: auto;
-    transform: none;
-  }
   .cmd-line {
     min-height: 44px;
+    padding: 3px 6px;
   }
   .cmd-text {
     font-size: var(--fs-sm);

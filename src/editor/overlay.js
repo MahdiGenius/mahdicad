@@ -19,23 +19,24 @@ export class Overlay {
     const scheme = cs.colorScheme;
     const dark = scheme ? scheme.includes('dark') : matchMedia('(prefers-color-scheme: dark)').matches;
     this.colors = {
-      cursor: dark ? '#e8ecf2' : '#20262f',
-      accent: v('--accent', '#4d8dff'),
-      snap: dark ? '#4ade80' : '#0f8a3b',
-      track: dark ? 'rgba(74, 222, 128, 0.8)' : 'rgba(15, 138, 59, 0.85)',
-      grip: v('--accent', '#4d8dff'),
+      cursor: dark ? '#f2f4f6' : '#1f1f1f',
+      accent: v('--accent', '#3f9ee0'),
+      snap: dark ? '#4fd06f' : '#0f8a3b',
+      track: dark ? 'rgba(79, 208, 111, 0.8)' : 'rgba(15, 138, 59, 0.85)',
+      grip: v('--accent', '#3f9ee0'),
       gripHover: '#e05ad8',
       gripHot: '#ef4444',
-      windowFill: dark ? 'rgba(77, 141, 255, 0.14)' : 'rgba(31, 111, 235, 0.10)',
-      windowStroke: v('--accent', '#4d8dff'),
-      crossFill: dark ? 'rgba(74, 222, 128, 0.12)' : 'rgba(15, 138, 59, 0.10)',
-      crossStroke: dark ? '#4ade80' : '#0f8a3b',
-      tipBg: dark ? 'rgba(39, 45, 55, 0.96)' : 'rgba(255, 255, 255, 0.97)',
-      tipFg: dark ? '#e5e9ef' : '#1c222b',
-      tipBorder: dark ? '#4a5462' : '#b8c0cb',
-      axisX: dark ? '#f87171' : '#c93636',
-      axisY: dark ? '#4ade80' : '#1e7f45',
-      rubber: dark ? 'rgba(232, 236, 242, 0.55)' : 'rgba(32, 38, 47, 0.55)',
+      windowFill: dark ? 'rgba(63, 158, 224, 0.16)' : 'rgba(31, 119, 201, 0.10)',
+      windowStroke: v('--accent', '#3f9ee0'),
+      crossFill: dark ? 'rgba(79, 208, 111, 0.12)' : 'rgba(15, 138, 59, 0.10)',
+      crossStroke: dark ? '#4fd06f' : '#0f8a3b',
+      tipBg: dark ? 'rgba(40, 44, 50, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+      tipFg: dark ? '#e8e8e8' : '#1e1e1e',
+      tipBorder: dark ? '#5c5c5c' : '#b8b8b8',
+      // The coordinate icon is drawn in one light colour, as in AutoCAD.
+      axisX: dark ? '#dfe3e8' : '#2b3038',
+      axisY: dark ? '#dfe3e8' : '#2b3038',
+      rubber: dark ? 'rgba(242, 244, 246, 0.55)' : 'rgba(32, 38, 47, 0.55)',
     };
   }
 
@@ -302,35 +303,41 @@ export class Overlay {
     }
   }
 
+  /** AutoCAD-style 2D coordinate icon: an origin square, two arrowed axes and their letters. */
   _ucs({ sx, sy }) {
     const c = this.ctx,
       col = this.colors;
-    const L = 34;
-    c.lineWidth = 1.5;
-    c.lineCap = 'round';
+    const L = 38;
+    const sq = 11;
+    const ox = Math.round(sx) + 0.5;
+    const oy = Math.round(sy) + 0.5;
+    c.lineWidth = 1.25;
+    c.lineCap = 'butt';
+    c.lineJoin = 'miter';
     c.strokeStyle = col.axisX;
+    c.fillStyle = col.axisX;
     c.beginPath();
-    c.moveTo(sx, sy);
-    c.lineTo(sx + L, sy);
-    c.moveTo(sx + L - 6, sy - 4);
-    c.lineTo(sx + L, sy);
-    c.lineTo(sx + L - 6, sy + 4);
+    c.moveTo(ox + sq, oy);
+    c.lineTo(ox + L, oy);
+    c.moveTo(ox, oy - sq);
+    c.lineTo(ox, oy - L);
     c.stroke();
-    c.strokeStyle = col.axisY;
-    c.beginPath();
-    c.moveTo(sx, sy);
-    c.lineTo(sx, sy - L);
-    c.moveTo(sx - 4, sy - L + 6);
-    c.lineTo(sx, sy - L);
-    c.lineTo(sx + 4, sy - L + 6);
-    c.stroke();
-    c.font = '600 10px system-ui, sans-serif';
+    c.strokeRect(ox + 0.5, oy - sq + 0.5, sq, sq);
+    const head = (tipX, tipY, dx, dy) => {
+      const w = 3.2;
+      c.beginPath();
+      c.moveTo(tipX - dx * 6 - dy * w, tipY - dy * 6 + dx * w);
+      c.lineTo(tipX, tipY);
+      c.lineTo(tipX - dx * 6 + dy * w, tipY - dy * 6 - dx * w);
+      c.closePath();
+      c.fill();
+    };
+    head(ox + L, oy, 1, 0);
+    head(ox, oy - L, 0, -1);
+    c.font = '600 10px "Segoe UI", system-ui, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
-    c.fillStyle = col.axisX;
-    c.fillText('X', sx + L + 4, sy);
-    c.fillStyle = col.axisY;
-    c.fillText('Y', sx - 3, sy - L - 8);
-    c.lineCap = 'butt';
+    c.fillText('X', ox + L + 4, oy);
+    c.fillText('Y', ox - 3, oy - L - 8);
   }
 }
