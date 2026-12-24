@@ -70,7 +70,8 @@ Open `/?sample` to start with a sample drawing.
 ## Deploying (Cloudflare Pages)
 
 The production build is a static site (`dist/`), so it can be hosted anywhere.
-The project is set up for Cloudflare Pages connected to GitHub:
+The project is set up for Cloudflare Pages connected to GitHub
+([MahdiGenius/mahdicad](https://github.com/MahdiGenius/mahdicad)):
 
 | Setting | Value |
 | --- | --- |
