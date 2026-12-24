@@ -1525,3 +1525,50 @@ body.clean-screen .app-root {
     min-height: 36px;
   }
 }
+
+/* Short viewports (a phone on its side, a small window) ----------------------- */
+
+@media (max-height: 560px) and (min-width: 600px) {
+  .viewcube {
+    top: 6px;
+    right: 8px;
+    width: 72px;
+    height: 72px;
+  }
+  .vc-letter {
+    font-size: 13px;
+  }
+  .vc-top {
+    font-size: 15px;
+    letter-spacing: 1px;
+  }
+  /* A row under the ViewCube, so the docked command line never covers it. */
+  .viewnav {
+    flex-direction: row;
+    top: 82px;
+    right: 8px;
+  }
+  .viewnav .nav-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+  .workspace.dock-open .viewcube {
+    right: calc(var(--dock-w, 0px) + 8px);
+  }
+  .workspace.dock-open .viewnav {
+    right: calc(var(--dock-w, 0px) + 8px);
+  }
+}
+
+@media (max-height: 400px) and (min-width: 600px) {
+  .viewcube {
+    top: 4px;
+    width: 56px;
+    height: 56px;
+  }
+  .viewnav {
+    display: none;
+  }
+}
