@@ -124,8 +124,8 @@ export function buildShell(app) {
   const dock = h('aside.dock', { hidden: true, 'aria-label': 'Palettes' }, dockResize, h('div.dock-head', dockTabs, dockClose), dockBody);
   const workspace = h('div.workspace', canvasWrap, dock);
 
-  // Phone toolbar
-  const phonebar = h('nav.phonebar', { 'aria-label': 'Tools' });
+  // Phone tool bar: AutoCAD's ribbon tabs, each opening its panels as a touch sheet.
+  const phonebar = h('nav.phonebar', { 'aria-label': 'AutoCAD ribbon tabs' });
 
   const root = h('div.app-root', titlebar, h('div.ribbon-slot'), docbar, workspace, h('div.status-slot'), phonebar);
   return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
@@ -209,12 +209,3 @@ export function renderDocTabs(app, el) {
   if (a && a.left < b.left) el.scrollLeft -= b.left - a.left;
   else if (a && a.right > b.right) el.scrollLeft += a.right - b.right;
 }
-
-/** Tool groups for the phone toolbar. */
-export const PHONE_GROUPS = [
-  { id: 'draw', label: 'Draw', icon: 'line', cmds: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'POLYGON', 'ELLIPSE', 'SPLINE', 'HATCH', 'POINT', 'XLINE', 'REVCLOUD'] },
-  { id: 'modify', label: 'Modify', icon: 'move', cmds: ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND', 'FILLET', 'CHAMFER', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'ERASE', 'EXPLODE', 'JOIN', 'BREAK', 'MATCHPROP'] },
-  { id: 'annotate', label: 'Annotate', icon: 'dim-linear', cmds: ['MTEXT', 'TEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER', 'LEADER', 'DIMCONTINUE', 'DIMBASELINE'] },
-  { id: 'layers', label: 'Layers', icon: 'layer-props', action: 'LAYER' },
-  { id: 'props', label: 'Properties', icon: 'sliders', action: 'PROPERTIES' },
-];

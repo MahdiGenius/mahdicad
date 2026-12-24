@@ -22,6 +22,7 @@ import * as storage from '../io/storage.js';
 import { commandList } from '../editor/commands/index.js';
 import { lwLabel } from './combos.js';
 import { roving } from './roving.js';
+import { PHONE_TABS, buildPhoneSheet, phoneTrace, isPhoneLayout } from './phone-tools.js';
 
 // Small form helpers ---------------------------------------------------------------
 
@@ -650,7 +651,16 @@ export async function settingsDialog(app) {
   const ucs = check('Show the coordinate system icon', s.showUcs !== false);
   const cmd = check('Show the command line', s.showCmdLine !== false);
   const grip = num(s.gripSize, { min: 3, max: 12, step: 1 });
-  const body = h('form', { onSubmit: (e) => e.preventDefault() }, h('fieldset.fs', h('legend', 'Theme'), theme), h('fieldset.fs', h('legend', 'Interaction'), trackpad, selPrev, field('Grip size (px)', grip)), h('fieldset.fs', h('legend', 'Display'), ucs, cmd));
+  // Only phones have a second layout to choose from; computers always show the AutoCAD chrome.
+  const cadUi = isPhoneLayout() ? check('AutoCAD interface (classic ribbon, status bar and ViewCube)', !!app.cadUi) : null;
+  const body = h(
+    'form',
+    { onSubmit: (e) => e.preventDefault() },
+    h('fieldset.fs', h('legend', 'Theme'), theme),
+    h('fieldset.fs', h('legend', 'Interaction'), trackpad, selPrev, field('Grip size (px)', grip)),
+    h('fieldset.fs', h('legend', 'Display'), ucs, cmd),
+    cadUi ? h('fieldset.fs', h('legend', 'Interface'), cadUi, h('p.field-hint', "Off shows AutoCAD's ribbon tabs as touch sheets.")) : null,
+  );
   const r = await openDialog({ title: 'Settings', body, size: 'md', actions: [{ label: 'Cancel' }, { label: 'OK', primary: true, value: true }] });
   if (!r) return;
   app.setTheme(radioValue(body, 'theme'));
@@ -660,6 +670,7 @@ export async function settingsDialog(app) {
   app.setSetting('showUcs', v(ucs));
   app.setSetting('showCmdLine', v(cmd));
   app.setSetting('gripSize', Math.max(3, Math.min(12, Number(grip.value) || 5)));
+  if (cadUi) app.setCadUi(v(cadUi));
 }
 
 // Styles ----------------------------------------------------------------------------------------
@@ -1071,15 +1082,179 @@ export async function commandPalette(app) {
 
 // Phone tool sheet --------------------------------------------------------------------------------
 
-export async function toolSheet(app, group) {
-  let chosen = null;
-  const grid = h(
-    'div.tool-grid',
-    group.cmds.map((name) => {
-      const c = app.commands.get(name);
-      return h('button.tool-tile', { type: 'button', onClick: () => ((chosen = name), document.querySelector('dialog[open]')?._close(null)) }, icon(c.icon, 24), h('span', c.label));
-    }),
-  );
-  await openDialog({ title: group.label, body: grid, size: 'sheet', className: 'sheet' });
-  if (chosen) app.run(chosen);
+/**
+ * AutoCAD's ribbon tabs as a touch sheet. The tabs run across the top, each
+ * page is its ribbon tab's panels, and split tools open their options before
+ * running. Choosing a tool writes where it lives on the ribbon to the command
+ * line ("Circle: 2-Point — Home ▸ Draw ▸ Circle ▸ 2-Point") and starts it.
+ */
+export async function toolSheet(app, tab) {
+  const first = buildPhoneSheet(app, tab.id);
+  if (!first) return;
+  let picked = null;
+  let activeId = first.id;
+  const strip = h('div.ts-tabs', { role: 'tablist', 'aria-label': 'AutoCAD ribbon tabs' });
+  const content = h('div.ts-content');
+  const view = h('div.ts', strip, content);
+
+  const closeSheet = () => document.querySelector('dialog.tool-sheet[open]')?._close?.(null);
+  const finish = (cmd, args, trace) => {
+    picked = { cmd, args, trace };
+    closeSheet();
+  };
+
+  const renderTabs = () => {
+    clear(strip);
+    for (const t of PHONE_TABS) {
+      const selected = t.id === activeId;
+      const btn = h(
+        'button.ts-tab',
+        {
+          type: 'button',
+          role: 'tab',
+          id: `tstab-${t.id}`,
+          'aria-selected': String(selected),
+          tabindex: selected ? '0' : '-1',
+          onClick: () => {
+            if (t.id === activeId) return;
+            activeId = t.id;
+            renderTabs();
+            renderPanels();
+            content.scrollTop = 0;
+            strip.querySelector(`#tstab-${activeId}`)?.focus({ preventScroll: true });
+          },
+        },
+        icon(t.icon, 16),
+        h('span', t.label),
+      );
+      btn.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const ids = PHONE_TABS.map((x) => x.id);
+        const i = ids.indexOf(activeId);
+        const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length;
+        e.preventDefault();
+        activeId = ids[j];
+        renderTabs();
+        renderPanels();
+        content.scrollTop = 0;
+        strip.querySelector(`#tstab-${activeId}`)?.focus({ preventScroll: true });
+      });
+      strip.append(btn);
+    }
+  };
+
+  const openOptions = (sheet, panelTitle, tile) => {
+    const scroll = content.scrollTop;
+    const path = `${sheet.label} ▸ ${panelTitle} ▸ ${tile.label}`;
+    const list = h(
+      'div.ts-option-list',
+      tile.variants.map((v) =>
+        h(
+          'button.ts-option',
+          {
+            type: 'button',
+            onClick: () => finish(v.cmd, v.args, phoneTrace(sheet.label, panelTitle, tile.label, v.label)),
+          },
+          icon(v.icon, 22),
+          h('span.ts-option-label', v.label),
+          h('span.ts-option-arrow', icon('chevron-right', 15)),
+        ),
+      ),
+    );
+    const back = h(
+      'button.icon-btn.ts-back',
+      {
+        type: 'button',
+        'aria-label': `Back to ${sheet.label}`,
+        onClick: () => {
+          renderPanels();
+          content.scrollTop = scroll;
+          content.querySelector(`.tool-tile[data-key="${tile.key}"]`)?.focus({ preventScroll: true });
+        },
+      },
+      icon('chevron-left', 20),
+    );
+    clear(content);
+    content.append(h('div.ts-options', h('div.ts-options-head', back, h('div', h('h3.ts-options-title', tile.label), h('span.ts-options-path', path))), list));
+    content.scrollTop = 0;
+    back.focus({ preventScroll: true });
+  };
+
+  const renderPanels = () => {
+    clear(content);
+    const sheet = buildPhoneSheet(app, activeId);
+    if (!sheet) return;
+    for (const section of sheet.sections) {
+      const grid = h('div.tool-grid');
+      for (const tile of section.tiles) {
+        if (tile.kind === 'toggle') {
+          const sub = h('span.tool-tile-sub', tile.on ? 'On' : 'Off');
+          const btn = h(
+            'button.tool-tile.toggle',
+            {
+              type: 'button',
+              'aria-pressed': String(!!app.settings?.[tile.setting]),
+              onClick: () => {
+                app.toggleSetting(tile.setting);
+                const on = !!app.settings?.[tile.setting];
+                btn.setAttribute('aria-pressed', String(on));
+                sub.textContent = on ? 'On' : 'Off';
+              },
+            },
+            icon(tile.icon, 24),
+            h('span.tool-tile-label', tile.label),
+            sub,
+          );
+          grid.append(btn);
+        } else if (tile.kind === 'theme') {
+          const btn = h(
+            'button.tool-tile.theme',
+            {
+              type: 'button',
+              role: 'radio',
+              'aria-checked': String(app.themePref === tile.value),
+              onClick: () => {
+                app.setTheme(tile.value);
+                for (const b of content.querySelectorAll('.tool-tile.theme')) {
+                  b.setAttribute('aria-checked', String(b.dataset.theme === tile.value));
+                }
+              },
+            },
+            icon(tile.icon, 24),
+            h('span.tool-tile-label', tile.label),
+          );
+          btn.dataset.theme = tile.value;
+          grid.append(btn);
+        } else {
+          const variants = tile.variants?.length ? tile.variants : null;
+          const key = `${section.title}/${tile.label}`;
+          const btn = h(
+            `button.tool-tile${variants ? '.has-options' : ''}`,
+            {
+              type: 'button',
+              onClick: () => {
+                if (variants) openOptions(sheet, section.title, { ...tile, variants, key });
+                else finish(tile.cmd, tile.args, phoneTrace(sheet.label, section.title, tile.label));
+              },
+            },
+            icon(tile.icon, 24),
+            h('span.tool-tile-label', tile.label),
+            variants ? h('span.tool-tile-sub', `${variants.length} options`, icon('chevron-down', 11)) : null,
+          );
+          btn.dataset.key = key;
+          grid.append(btn);
+        }
+      }
+      content.append(h('section.ts-panel', { 'aria-label': `${section.title} — ${sheet.label}` }, h('h3.ts-panel-title', section.title), grid));
+    }
+  };
+
+  renderTabs();
+  renderPanels();
+  const done = openDialog({ title: 'AutoCAD tools', body: view, size: 'sheet', className: 'sheet tool-sheet' });
+  await done;
+  if (picked) {
+    app.cmdline?.log(picked.trace, 'muted');
+    app.run(picked.cmd, picked.args);
+  }
 }

@@ -506,11 +506,98 @@
   color: var(--fg-faint);
 }
 
-/* Phone tool sheet */
+/* Phone tool sheet: AutoCAD's ribbon tabs and panels, sized for touch. */
+
+.dialog.sheet.tool-sheet {
+  max-height: min(88dvh, 680px);
+}
+
+.tool-sheet .dialog-head {
+  padding: 10px 10px 8px 16px;
+}
+
+.tool-sheet .dialog-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ts {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ts-tabs {
+  display: flex;
+  flex: none;
+  gap: 1px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ts-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ts-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 42px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ts-tab .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ts-tab[aria-selected='true'] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.ts-content {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 14px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ts-panel {
+  padding-top: 8px;
+}
+
+.ts-panel + .ts-panel {
+  margin-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.ts-panel-title {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--fg-muted);
+}
 
 .tool-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 6px;
 }
 
@@ -518,16 +605,115 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 12px 4px;
+  justify-content: center;
+  gap: 5px;
+  min-height: 68px;
+  padding: 10px 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--bg-input);
   font-size: var(--fs-sm);
+  line-height: 1.15;
   text-align: center;
 }
 
+.tool-tile .icon {
+  flex: none;
+  color: var(--fg);
+}
+
+.tool-tile-label {
+  overflow-wrap: anywhere;
+}
+
+.tool-tile-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+}
+
 .tool-tile:active {
+  background: var(--bg-pressed);
+}
+
+.tool-tile.toggle[aria-pressed='true'],
+.tool-tile.theme[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.tool-tile.toggle[aria-pressed='true'] .icon,
+.tool-tile.theme[aria-checked='true'] .icon {
+  color: var(--accent-text);
+}
+
+.tool-tile.toggle[aria-pressed='true'] .tool-tile-sub {
+  color: var(--accent-text);
+}
+
+.ts-options-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 6px;
+}
+
+.ts-back {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.ts-options-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.ts-options-path {
+  font-size: var(--fs-xs);
+  color: var(--fg-faint);
+}
+
+.ts-option-list {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 6px;
+}
+
+.ts-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  font-size: var(--fs-md);
+  text-align: left;
+}
+
+.ts-option .icon {
+  flex: none;
+  color: var(--fg);
+}
+
+.ts-option-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ts-option-arrow {
+  display: inline-flex;
+  color: var(--fg-faint);
+}
+
+.ts-option:active {
   background: var(--bg-pressed);
 }
 

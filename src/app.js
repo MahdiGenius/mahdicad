@@ -7,7 +7,8 @@ import { icon } from './ui/icons.js';
 import { showMenu, closeMenus } from './ui/menu.js';
 import { toast, unsavedDialog, promptDialog, openDialog } from './ui/dialog.js';
 import { installTooltips } from './ui/tooltip.js';
-import { buildShell, renderDocTabs, PHONE_GROUPS } from './ui/shell.js';
+import { buildShell, renderDocTabs } from './ui/shell.js';
+import { PHONE_TABS, PHONE_MEDIA } from './ui/phone-tools.js';
 import { APP_NAME, REPO_URL } from './brand.js';
 import { Ribbon } from './ui/ribbon.js';
 import { CommandLine } from './ui/commandline.js';
@@ -34,6 +35,7 @@ import * as storage from './io/storage.js';
 
 const SETTINGS_KEY = 'cad.settings';
 const THEME_KEY = 'cad.theme';
+const INTERFACE_KEY = 'cad.interface';
 const DOCK_KEY = 'cad.dock';
 const AUTOSAVE_MS = 1500;
 const SETTING_DEFAULTS = { ...DEFAULT_SETTINGS, showUcs: true, showCmdLine: true, trackpadPan: true };
@@ -63,6 +65,9 @@ export class App {
     this.commands = buildRegistry();
     this.settings = { ...SETTING_DEFAULTS, ...usableSettings(loadJSON(SETTINGS_KEY, {})) };
     this.themePref = loadTheme();
+    // Classic AutoCAD chrome (ribbon, status bar, ViewCube) on phones, instead of the tabbed touch sheets.
+    this.cadUi = loadCadUi();
+    document.documentElement.classList.toggle('cad-ui', this.cadUi);
     this.clipboard = null;
     this._autosaveTimers = new Map();
     this._autosaving = new Set();
@@ -157,8 +162,8 @@ export class App {
     window.addEventListener('pagehide', () => {
       this.flushAutosave();
     });
-    // Phones (upright or on their side) have the tool bar instead of the ribbon, and usually no F1 key.
-    const phone = matchMedia('(max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse)').matches;
+    // Phones (upright or on their side) have the tabbed tool bar instead of the ribbon, and usually no F1 key.
+    const phone = this.isPhoneShell();
     this.cmdline.log(phone ? 'Ready. Pick a tool or type a command.' : 'Ready. Type a command, or pick a tool from the ribbon. Press F1 for help.', 'muted');
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
   }
@@ -903,7 +908,7 @@ export class App {
 
   toggleSetting(key) {
     this.setSetting(key, !this.settings[key]);
-    const labels = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', polar: 'Polar tracking', osnap: 'Object snap', otrack: 'Object snap tracking', dyn: 'Dynamic input', lwDisplay: 'Lineweight display' };
+    const labels = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', polar: 'Polar tracking', osnap: 'Object snap', otrack: 'Object snap tracking', dyn: 'Dynamic input', lwDisplay: 'Lineweight display', showUcs: 'Coordinate icon', showCmdLine: 'Command line' };
     if (labels[key]) this.cmdline.log(`${labels[key]} ${this.settings[key] ? 'on' : 'off'}`, 'muted');
   }
 
@@ -914,6 +919,30 @@ export class App {
     this.editor?.drawOverlay();
     this.status?.refresh();
     this.ribbon?.refresh();
+  }
+
+  // Interface ----------------------------------------------------------------------------
+
+  /** True on the phone touch shell (upright, or on its side with no room for the desktop chrome). */
+  isPhoneShell() {
+    return !!window.matchMedia?.(PHONE_MEDIA).matches;
+  }
+
+  /** "AutoCAD interface" on a phone: the classic ribbon, status bar and ViewCube instead of the tab sheets. */
+  setCadUi(on) {
+    const next = !!on;
+    if (next === this.cadUi) return;
+    this.cadUi = next;
+    try {
+      localStorage.setItem(INTERFACE_KEY, next ? 'cad' : 'touch');
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.classList.toggle('cad-ui', next);
+    // Controls that size themselves from the chrome catch up with the new layout.
+    this.ribbon?.fit();
+    this.editor?.drawOverlay();
+    this.cmdline?.log(next ? 'AutoCAD interface on: ribbon, status bar and ViewCube.' : 'AutoCAD interface off: tabbed tool sheets.', 'muted');
   }
 
   // Theme --------------------------------------------------------------------------------
@@ -1186,17 +1215,14 @@ export class App {
   renderPhonebar() {
     const bar = this.shell.phonebar;
     clear(bar);
-    for (const g of PHONE_GROUPS) {
+    // The rail carries AutoCAD's ribbon tabs; each opens that tab's panels as a touch sheet.
+    for (const t of PHONE_TABS) {
       bar.append(
         h(
           'button.pb-btn',
-          {
-            type: 'button',
-            'aria-haspopup': g.cmds ? 'dialog' : null,
-            onClick: () => (g.action ? this.run(g.action) : this.toolSheet(g)),
-          },
-          icon(g.icon, 20),
-          h('span', g.label),
+          { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `${t.label} tab`, onClick: () => this.toolSheet(t) },
+          icon(t.icon, 20),
+          h('span', t.label),
         ),
       );
     }
@@ -1206,8 +1232,8 @@ export class App {
     );
   }
 
-  toolSheet(group) {
-    dialogs.toolSheet(this, group);
+  toolSheet(tab) {
+    dialogs.toolSheet(this, tab);
   }
 
   // Commands and properties -------------------------------------------------------------------
@@ -1453,6 +1479,7 @@ export class App {
       { label: 'Drawing units...', icon: 'units', action: () => this.run('UNITS') },
       { label: 'Purge unused...', icon: 'trash', action: () => this.run('PURGE') },
       { label: 'Settings...', icon: 'settings', action: () => this.run('OPTIONS') },
+      ...(this.isPhoneShell() ? [{ label: 'AutoCAD interface', icon: 'layout', checked: !!this.cadUi, action: () => this.setCadUi(!this.cadUi) }] : []),
       { separator: true },
       { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.shortcuts() },
       { label: 'Help', icon: 'help', shortcut: 'F1', action: () => this.help() },
@@ -1668,6 +1695,14 @@ function loadTheme() {
     return t === 'light' || t === 'system' || t === 'dark' ? t : 'dark';
   } catch {
     return 'dark';
+  }
+}
+
+function loadCadUi() {
+  try {
+    return localStorage.getItem(INTERFACE_KEY) === 'cad';
+  } catch {
+    return false;
   }
 }
 

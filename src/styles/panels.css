@@ -752,3 +752,13 @@ body > .welcome-notice {
     width: min(440px, 58vw) !important;
   }
 }
+
+/* The optional AutoCAD interface on a phone keeps the welcome note below the viewport controls. */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  html.cad-ui .welcome-notice {
+    left: 12px;
+    right: auto;
+    top: 42px;
+    width: min(360px, calc(100% - 100px));
+  }
+}

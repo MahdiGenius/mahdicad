@@ -55,13 +55,26 @@ describe('ribbon in a short window', () => {
   /** A stand-in for matchMedia whose answer the test changes, as turning a phone does. */
   function shortWindow(matches) {
     const mq = { matches, listeners: [], addEventListener: (type, fn) => mq.listeners.push(fn) };
-    vi.stubGlobal('matchMedia', () => mq);
+    const queries = [];
+    vi.stubGlobal('matchMedia', (q) => {
+      queries.push(q);
+      return mq;
+    });
     const turn = (to) => {
       mq.matches = to;
       for (const fn of mq.listeners) fn();
     };
+    turn.queries = queries;
     return turn;
   }
+
+  it('only minimizes on a computer window, not on a short touch screen', async () => {
+    const turn = shortWindow(true);
+    const rb = await ribbon();
+    expect(turn.queries).toContain('(max-height: 480px) and (min-width: 600px) and (pointer: fine)');
+    rb.el.remove();
+    vi.unstubAllGlobals();
+  });
 
   it('is minimized while the window is short and expands again when it is tall', async () => {
     const turn = shortWindow(true);

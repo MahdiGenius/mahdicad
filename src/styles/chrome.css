@@ -1675,6 +1675,293 @@ body.clean-screen .app-root {
   }
 }
 
+/* AutoCAD interface on a phone ------------------------------------------------------------------
+   The optional second phone layout: the classic AutoCAD chrome on a touch screen.
+   Ribbon tabs and panels, drawing tabs, status bar, ViewCube, viewport controls and
+   the navigation bar come back with touch-sized buttons; the tabbed tool bar and the
+   phone-only title bar button give way. */
+
+@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  html.cad-ui .app-root {
+    --titlebar-h: 40px;
+    --tabs-h: 36px;
+    --ribbon-h: 138px;
+    --doctabs-h: 32px;
+    --status-h: 34px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--titlebar-h) auto auto minmax(0, 1fr) auto 0;
+  }
+  /* :where() keeps these below clean screen and keyboard-open rules, which hide the bars again. */
+  html.cad-ui :where(.ribbon) {
+    display: block !important;
+  }
+  html.cad-ui :where(.statusbar) {
+    display: flex !important;
+  }
+  html.cad-ui :where(.phonebar) {
+    display: none !important;
+  }
+  html.cad-ui :where(.viewcube) {
+    display: block !important;
+    top: 6px;
+    right: 8px;
+    width: 72px;
+    height: 72px;
+  }
+  html.cad-ui :where(.vp-controls) {
+    display: flex !important;
+    top: 6px;
+    left: 8px;
+  }
+  html.cad-ui .vp-btn {
+    height: 26px;
+    font-size: var(--fs-xs);
+  }
+  html.cad-ui .viewnav {
+    top: 84px;
+    right: 24px;
+  }
+  html.cad-ui .viewnav .nav-btn {
+    width: 36px;
+    height: 36px;
+  }
+  html.cad-ui .only-phone {
+    display: none !important;
+  }
+  html.cad-ui .hide-phone {
+    display: inline !important;
+  }
+  html.cad-ui .qat-files.hide-phone {
+    display: flex !important;
+  }
+  html.cad-ui .qat-sep {
+    display: block !important;
+  }
+  html.cad-ui .search-btn {
+    display: inline-flex !important;
+    justify-content: center;
+    width: auto;
+    min-width: 36px;
+    height: 36px;
+    margin-right: 0;
+    padding: 0;
+  }
+  html.cad-ui .github-link {
+    display: inline-flex !important;
+  }
+  html.cad-ui .tb-right .icon-btn:not(.only-phone) {
+    display: inline-flex !important;
+  }
+  html.cad-ui .app-btn {
+    height: 36px;
+    padding: 0 6px 0 4px;
+  }
+  html.cad-ui .titlebar {
+    gap: 4px;
+    padding: 0 4px;
+    padding-top: env(safe-area-inset-top);
+  }
+  html.cad-ui .title {
+    justify-content: center;
+  }
+  html.cad-ui .qat {
+    margin-left: 0;
+  }
+  html.cad-ui .qat-btn {
+    width: 36px;
+    height: 36px;
+  }
+  html.cad-ui .docbar {
+    height: var(--doctabs-h);
+    padding: 0 4px;
+  }
+  html.cad-ui .doctab-btn {
+    min-height: 30px;
+  }
+  html.cad-ui .doctab-close {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+  }
+  html.cad-ui .ribbon .rb-tabbar {
+    padding: 0 4px;
+  }
+  html.cad-ui .rb-tab {
+    height: 33px;
+    padding: 0 12px;
+  }
+  html.cad-ui .rb-collapse {
+    margin-bottom: 0;
+  }
+  html.cad-ui .rb-panel {
+    padding: 3px 4px 0;
+  }
+  html.cad-ui .rb-panel-title {
+    height: 20px;
+  }
+  html.cad-ui .rb-col,
+  html.cad-ui .rb-stack {
+    gap: 2px;
+  }
+  html.cad-ui .rb-lg {
+    min-width: 56px;
+    padding: 4px 4px 2px;
+    gap: 2px;
+  }
+  html.cad-ui .rb-lg .icon {
+    width: 26px;
+    height: 26px;
+  }
+  html.cad-ui .rb-lg-label {
+    font-size: 11.5px;
+  }
+  html.cad-ui .rb-sm {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 8px 0 6px;
+    gap: 6px;
+  }
+  html.cad-ui .rb-sm .icon {
+    width: 20px;
+    height: 20px;
+  }
+  html.cad-ui .rb-sm.icon-only {
+    padding: 0 8px;
+  }
+  html.cad-ui .rb-sm-arrow {
+    height: 36px;
+    min-width: 24px;
+  }
+  html.cad-ui .rb-stack .combo {
+    height: 32px;
+  }
+  html.cad-ui .rb-theme .seg-btn {
+    height: 36px;
+  }
+  html.cad-ui .statusbar {
+    gap: 4px;
+  }
+  html.cad-ui .sb-left {
+    gap: 4px;
+  }
+  html.cad-ui .sb-btn {
+    min-width: 36px;
+    height: 32px;
+    padding: 0 6px;
+  }
+  html.cad-ui .sb-arrow {
+    width: 26px;
+    height: 32px;
+  }
+  /* The tab bar's Cancel and Enter are hidden on the touch shell; keep them on the classic command line. */
+  html.cad-ui .cmd-line {
+    flex-wrap: nowrap;
+  }
+  html.cad-ui .cmd-main {
+    flex: 1 1 60px;
+  }
+  html.cad-ui .cmdline .cmd-actions {
+    display: flex !important;
+  }
+  html.cad-ui .cmdline .cmd-action {
+    padding: 0 10px;
+  }
+  html.cad-ui .cmd-btn {
+    width: 36px;
+    height: 36px;
+  }
+  /* Clean screen clears the bars off the drawing; the workspace fills the screen. */
+  html.cad-ui body.clean-screen :where(.titlebar, .ribbon, .docbar) {
+    display: none !important;
+  }
+  html.cad-ui body.clean-screen .app-root {
+    grid-template-rows: 0 0 0 minmax(0, 1fr) auto 0;
+  }
+}
+
+/* No room for NEW/OPEN/SAVE and Plot beside the drawing name on an upright phone:
+   those stay in the application menu. */
+@media (max-width: 599px) and (orientation: portrait) {
+  html.cad-ui .hide-phone,
+  html.cad-ui .qat-files.hide-phone,
+  html.cad-ui .qat-sep {
+    display: none !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  html.cad-ui .app-root {
+    --titlebar-h: 38px;
+    --ribbon-h: 134px;
+    --status-h: 32px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--titlebar-h) auto auto minmax(0, 1fr) auto 0;
+  }
+  html.cad-ui .app-root > .titlebar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  html.cad-ui .app-root > .ribbon {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  html.cad-ui .app-root > .docbar {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  html.cad-ui .app-root > .workspace {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  html.cad-ui .app-root > .statusbar {
+    grid-column: 1;
+    grid-row: 5;
+  }
+  html.cad-ui .app-root > .docbar.single {
+    display: none;
+  }
+  /* A short row under a small ViewCube, clear of the docked command line. */
+  html.cad-ui .viewcube {
+    top: 3px;
+    right: 8px;
+    width: 48px;
+    height: 48px;
+  }
+  html.cad-ui .viewnav {
+    flex-direction: row;
+    gap: 0;
+    padding: 1px;
+    top: 52px;
+    right: 8px;
+  }
+  html.cad-ui .viewnav .nav-btn {
+    width: 32px;
+    height: 32px;
+  }
+  html.cad-ui .workspace.dock-open .viewcube {
+    right: calc(var(--dock-w, 0px) + 8px);
+  }
+  html.cad-ui .workspace.dock-open .viewnav {
+    right: calc(var(--dock-w, 0px) + 8px);
+  }
+  html.cad-ui .rb-sm,
+  html.cad-ui .rb-sm-arrow {
+    height: 34px;
+    min-height: 34px;
+  }
+  html.cad-ui .statusbar {
+    height: var(--status-h);
+  }
+  html.cad-ui .sb-btn,
+  html.cad-ui .sb-arrow {
+    height: 30px;
+  }
+  html.cad-ui body.clean-screen .app-root {
+    grid-template-rows: 0 0 0 minmax(0, 1fr) auto 0;
+  }
+}
+
 /* A landscape phone with the on-screen keyboard open leaves only a sliver of
    height. Keep the drawing strip and the command line; hide the bars so what
    is being typed stays in view. */
@@ -1711,6 +1998,14 @@ body.clean-screen .app-root {
   .app-root > .docbar,
   .app-root > .statusbar,
   .app-root > .phonebar {
+    display: none !important;
+  }
+  html.cad-ui .app-root {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 0 0 0 minmax(0, 1fr) 0 0;
+  }
+  html.cad-ui .viewcube,
+  html.cad-ui .vp-controls {
     display: none !important;
   }
 }

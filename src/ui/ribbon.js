@@ -49,8 +49,10 @@ export class Ribbon {
     new ResizeObserver(() => this.fit()).observe(this.body);
     // A short window on a computer has no room for the panels next to a
     // drawing: there the ribbon is minimized and opens from its tabs, until
-    // the window is tall again or the user expands it.
-    const short = window.matchMedia?.('(max-height: 480px) and (min-width: 600px)');
+    // the window is tall again or the user expands it. Touch screens are left
+    // out: there the ribbon is only shown when the user asks for the AutoCAD
+    // interface, so it stays as they left it.
+    const short = window.matchMedia?.('(max-height: 480px) and (min-width: 600px) and (pointer: fine)');
     const fitHeight = () => {
       if (short.matches && !this.collapsed) this.setCollapsed(true, true);
       else if (!short.matches && this.collapsed && this.autoCollapsed) this.setCollapsed(false);
