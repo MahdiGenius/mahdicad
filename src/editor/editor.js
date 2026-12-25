@@ -28,7 +28,17 @@ export class CancelError extends Error {
 const DRAG_PX = 5;
 // Two presses this close in time (and within DRAG_PX) are a double click.
 const DOUBLE_CLICK_MS = 500;
-const TOUCH_HIT_PX = 14;
+const TOUCH_HIT_PX = 18;
+// Object snap and tracking get a fingertip-sized window on touch screens.
+const TOUCH_SNAP_PX = 24;
+const TOUCH_TRACK_PX = 14;
+/**
+ * Touch precision crosshair: the crosshair sits this far above the finger
+ * (below it when the touch starts near the top edge), and a magnifier (loupe)
+ * of this radius and zoom shows the drawing under it. The side is chosen once
+ * per touch, so sliding across the canvas never makes the crosshair jump.
+ */
+export const TOUCH_AIM = Object.freeze({ offset: 68, radius: 36, zoom: 2 });
 const ACQUIRE_MS = 450;
 
 export const DEFAULT_SETTINGS = {
@@ -82,6 +92,7 @@ export class Editor {
     this.pointers = new Map();
     this.gesture = null;
     this.panning = null;
+    this.aim = null;
     this._overlayRaf = 0;
     this._hoverTimer = 0;
     // Prompts set aside while a transparent command (pan, zoom) runs.
@@ -100,6 +111,7 @@ export class Editor {
     this.doc = doc;
     this.acquired = [];
     this._acqKey = null;
+    this.aim = null;
     this.renderer.setSelection(doc.selection);
     this.refreshGrips();
     this.drawOverlay();
@@ -245,6 +257,7 @@ export class Editor {
   _resetCommandState() {
     this._endRequest();
     this.window = null;
+    this.aim = null;
     this.hotGrip = null;
     this.renderer.setPreview([]);
     this.renderer.setDragMatrix(null);
@@ -306,6 +319,11 @@ export class Editor {
   /** Stop using the current document (for example when every drawing is closed). */
   detach() {
     if (this.request || this._parked.length) this.cancelAll();
+    // Pending hover/overlay frames and the snap-acquire timer have nothing left to draw.
+    clearTimeout(this._acqTimer);
+    cancelAnimationFrame(this._hoverRaf);
+    cancelAnimationFrame(this._overlayRaf);
+    this._hoverRaf = this._overlayRaf = 0;
     const wasActive = !!this.active;
     this.active = null;
     this._resetCommandState();
@@ -734,16 +752,54 @@ export class Editor {
       return;
     }
     if (e.button !== 0) return;
-    this._updateCursor(sx, sy);
     const p = this.pointers.get(e.pointerId);
     p.downCursor = { ...this.cursor };
     if (e.pointerType === 'touch') {
-      // Touch acts on lift so the finger can fine-tune the position first;
-      // a drag pans the view instead, also while a command waits for a point.
+      // While a prompt (or a pending selection window) needs aiming, the finger
+      // drives the offset crosshair and places its point on lift. Otherwise touch
+      // acts on lift and a drag pans the view.
+      if (this._canAim()) {
+        this._startAim(e.pointerId, sx, sy);
+        return;
+      }
+      this._updateCursor(sx, sy);
       p.maybePan = true;
       return;
     }
+    this._updateCursor(sx, sy);
     this._press(e, p);
+  }
+
+  /** Whether a touch should drive the precision crosshair instead of panning the view. */
+  _canAim() {
+    const r = this.request;
+    if (r) return r.kind === 'point' || r.kind === 'distance' || r.kind === 'angle' || r.kind === 'entity' || r.kind === 'select';
+    return !!this.window;
+  }
+
+  _startAim(id, sx, sy) {
+    // A touch near the top edge aims below the finger so the crosshair stays on
+    // screen; anywhere else it aims above, clear of the fingertip.
+    const above = sy - TOUCH_AIM.offset >= 0;
+    this.aim = { id, finger: { sx, sy }, offset: above ? -TOUCH_AIM.offset : TOUCH_AIM.offset, sx, sy };
+    this._moveAim(sx, sy);
+  }
+
+  _moveAim(sx, sy) {
+    const aim = this.aim;
+    if (!aim) return;
+    const cam = this.camera;
+    aim.finger.sx = sx;
+    aim.finger.sy = sy;
+    aim.sx = Math.max(0, Math.min(cam.width, sx));
+    aim.sy = Math.max(0, Math.min(cam.height, sy + aim.offset));
+    // A selection window begun by a previous tap follows the crosshair live.
+    if (this.window) {
+      this.window.x2 = aim.sx;
+      this.window.y2 = aim.sy;
+    }
+    this.cursor.inside = true;
+    this._updateCursor(aim.sx, aim.sy, true);
   }
 
   /** Primary press at the current cursor (mouse down or touch lift). */
@@ -757,7 +813,10 @@ export class Editor {
           return;
         }
         // The second press of a double click on a grip does not place it (see _dblclick).
-        if (this._gripDoubleClick(this.cursor.sx, this.cursor.sy)) return;
+        // A finger double tap is measured where the finger lands, not at the offset crosshair.
+        const gx = p?.type === 'touch' ? p.sx0 : this.cursor.sx;
+        const gy = p?.type === 'touch' ? p.sy0 : this.cursor.sy;
+        if (this._gripDoubleClick(gx, gy)) return;
         const pt = { x: this.cursor.fx, y: this.cursor.fy };
         this.lastPoint = pt;
         this._resolve(pt);
@@ -849,6 +908,12 @@ export class Editor {
     return this.lastPointerType === 'touch' ? Math.max(px, TOUCH_HIT_PX) : px;
   }
 
+  /** Object snap aperture in screen pixels, widened for touch. */
+  _aperturePx() {
+    const px = this.settings.aperture;
+    return this.lastPointerType === 'touch' ? Math.max(px, TOUCH_SNAP_PX) : px;
+  }
+
   _pick(x, y, filter) {
     const r = this._hitPx(this.settings.pickbox) / this.camera.scale;
     const ids = this.doc.index.search(x - r, y - r, x + r, y + r, true).filter((id) => this._editable(id));
@@ -874,8 +939,13 @@ export class Editor {
       this.viewChanged();
       return;
     }
+    if (this.aim && this.aim.id === e.pointerId) {
+      // The aiming finger slides the crosshair; it never pans the view.
+      this._moveAim(sx, sy);
+      return;
+    }
     if (p && p.maybePan && e.pointerType === 'touch') {
-      // One finger drag pans, while idle and during a command (a tap still acts).
+      // One finger drag pans when no prompt is asking for a point or object.
       if (Math.hypot(sx - p.sx0, sy - p.sy0) > DRAG_PX * 2 || p.panned) {
         if (!p.panned) {
           p.panned = true;
@@ -917,7 +987,15 @@ export class Editor {
     if (!p) return;
     const { sx, sy } = this._pos(e);
     if (e.pointerType === 'touch') {
-      // A drag panned the view; a tap acts here. A selection window needs a second tap.
+      if (this.aim && this.aim.id === e.pointerId) {
+        this._moveAim(sx, sy);
+        this.aim = null;
+        // Lift places the point (or picks the object) under the crosshair.
+        this._press(e, p);
+        this.drawOverlay();
+        return;
+      }
+      // A drag panned the view; a tap acts here.
       if (p.panned) return;
       this._updateCursor(sx, sy);
       this._press(e, p);
@@ -935,6 +1013,10 @@ export class Editor {
   }
 
   _cancelPointer(e) {
+    if (this.aim && this.aim.id === e.pointerId) {
+      this.aim = null;
+      this.drawOverlay();
+    }
     this.pointers.delete(e.pointerId);
     if (this.gesture && this.pointers.size < 2) this._endGesture();
     else if (this.panning?.id === e.pointerId) this._endPan();
@@ -958,18 +1040,21 @@ export class Editor {
       if (this.panning) Object.assign(this.panning, { id, sx: q.sx, sy: q.sy });
     }
     if (this.panning && !this.pointers.size) this._endPan();
+    this.drawOverlay();
   }
 
   _startGesture() {
     const pts = [...this.pointers.values()];
-    // A pending window from the first finger is abandoned.
+    // A pending window and the aiming crosshair from the first finger are abandoned.
     this.window = null;
+    this.aim = null;
     for (const p of pts) {
       p.panned = true;
       p.lx = p.sx;
       p.ly = p.sy;
     }
     this.gesture = { mid: mid(pts), dist: dist(pts) };
+    this.drawOverlay();
   }
 
   _updateGesture() {
@@ -1050,7 +1135,7 @@ export class Editor {
       // A one-shot override snaps to that mode only, even with object snap off.
       const modes = this.snapOverride ? new Set([this.snapOverride]) : new Set(st.osnapModes);
       if ((st.osnap || this.snapOverride) && !r.opts.noSnap) {
-        const ap = st.aperture / cam.scale;
+        const ap = this._aperturePx() / cam.scale;
         const ids = this.doc.index.search(w.x - ap, w.y - ap, w.x + ap, w.y + ap, true);
         // Extension has no point of its own: hovering an end acquires it and
         // the cursor then tracks along the extension (see _track).
@@ -1106,7 +1191,7 @@ export class Editor {
   _track(base, x, y) {
     const st = this.settings;
     const cam = this.camera;
-    const tolPx = 8;
+    const tolPx = this.lastPointerType === 'touch' ? Math.max(8, TOUCH_TRACK_PX) : 8;
     let best = null;
     if (base) {
       const dx = x - base.x,
@@ -1256,7 +1341,7 @@ export class Editor {
   _idleHover(x, y, sx, sy) {
     // Grips under the cursor.
     this.hoverGrip = -1;
-    if (!this.request && this.grips?.length) {
+    if (!this.request && !this.window && this.grips?.length) {
       const g = this._hitPx(this.settings.gripSize + 2);
       let best = Infinity;
       for (let i = 0; i < this.grips.length; i++) {
@@ -1268,8 +1353,9 @@ export class Editor {
         }
       }
     }
-    // Rollover highlight, throttled to the next frame.
-    if (!this.settings.selPreview || this.window || this.pointers.size) {
+    // Rollover highlight, throttled to the next frame. With a finger aiming the
+    // crosshair the object under it highlights, so the pick shows before lifting.
+    if (!this.settings.selPreview || this.window || (this.pointers.size && !this.aim)) {
       this.renderer.setHover(null);
       return;
     }
@@ -1283,6 +1369,8 @@ export class Editor {
       const hit = this.hoverGrip < 0 ? this._pick(x, y, r?.opts.filter) : null;
       this.renderer.setHover(hit ? hit.id : null);
       this.hoverId = hit ? hit.id : null;
+      // Repaint the loupe with the new highlight in it.
+      if (this.aim) this.drawOverlay();
     });
   }
 
@@ -1372,13 +1460,13 @@ export class Editor {
       return;
     }
     if (this._overlayRaf) return;
-    this._overlayRaf = requestAnimationFrame(() => {
+    this._overlayRaf = requestAnimationFrame((stamp) => {
       this._overlayRaf = 0;
-      this._paintOverlay();
+      this._paintOverlay(stamp);
     });
   }
 
-  _paintOverlay() {
+  _paintOverlay(stamp) {
     if (!this.doc) return;
     const cam = this.camera;
     const c = this.cursor;
@@ -1387,8 +1475,9 @@ export class Editor {
     const wantsPoint = r && (r.kind === 'point' || r.kind === 'distance' || r.kind === 'angle');
     const fs = cam.toScreen(c.fx, c.fy);
     const touch = this.lastPointerType === 'touch';
+    const cursorPos = c.inside || touch ? (wantsPoint ? { sx: fs.x, sy: fs.y } : { sx: c.sx, sy: c.sy }) : null;
     const state = {
-      cursor: c.inside || touch ? (wantsPoint ? { sx: fs.x, sy: fs.y } : { sx: c.sx, sy: c.sy }) : null,
+      cursor: cursorPos,
       cursorStyle: wantsPoint ? 'cross' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
       crossSize: wantsPoint ? 40 : 18,
       pickbox: st.pickbox,
@@ -1437,8 +1526,10 @@ export class Editor {
         if (d * cam.scale > 20) {
           // A scale factor reads as a plain number, not a length.
           const text = r.opts.factor ? String(+d.toPrecision(4)) : formatLinear(d, this.header);
+          // With a finger aiming, the angle readout moves clear of the loupe.
+          const ao = this.aim ? TOUCH_AIM.radius + 12 : 18;
           state.readouts.push({ sx: (b.x + fs.x) / 2, sy: (b.y + fs.y) / 2 - 14, text });
-          state.readouts.push({ sx: fs.x + 18, sy: fs.y - 18, text: formatDirection(a, this.header), align: 'left' });
+          state.readouts.push({ sx: fs.x + ao, sy: fs.y - ao, text: formatDirection(a, this.header), align: 'left' });
         }
       }
     }
@@ -1451,6 +1542,27 @@ export class Editor {
       state.tooltip = { sx: fs.x + 22, sy: fs.y + 30, lines };
     } else if (st.dyn && c.inside && !r && this.ui.input() && !touch) {
       state.tooltip = { sx: c.sx + 22, sy: c.sy + 30, lines: [this.ui.input()] };
+    }
+    if (this.aim) {
+      // Touch precision crosshair: offset from the finger, with a magnified
+      // loupe of the drawing under it. Draw the GL frame now so the loupe can
+      // copy the live canvas, preview and hover highlight included.
+      const pos = cursorPos || { sx: this.aim.sx, sy: this.aim.sy };
+      state.loupe = {
+        sx: pos.sx,
+        sy: pos.sy,
+        finger: { sx: this.aim.finger.sx, sy: this.aim.finger.sy },
+        radius: TOUCH_AIM.radius,
+        zoom: TOUCH_AIM.zoom,
+        source: this.renderer?.canvas ?? null,
+        cursorStyle: state.cursorStyle,
+        pickbox: state.pickbox,
+        snap: state.snap,
+        window: state.window,
+        rubber: state.rubber,
+        label: state.snap?.label ?? null,
+      };
+      this.renderer.refresh?.(stamp);
     }
     this.overlay.draw(state);
   }

@@ -37,6 +37,7 @@ export class Overlay {
       axisX: dark ? '#dfe3e8' : '#2b3038',
       axisY: dark ? '#dfe3e8' : '#2b3038',
       rubber: dark ? 'rgba(242, 244, 246, 0.55)' : 'rgba(32, 38, 47, 0.55)',
+      canvasBg: v('--bg-canvas', dark ? '#212830' : '#ffffff'),
     };
   }
 
@@ -58,7 +59,9 @@ export class Overlay {
    *   rubber: [{x1, y1, x2, y2}],
    *   readouts: [{sx, sy, text}],
    *   ucs: {sx, sy, angle} | null,
-   *   tooltip: { sx, sy, lines } | null
+   *   tooltip: { sx, sy, lines } | null,
+   *   loupe: { sx, sy, finger: {sx, sy}, radius, zoom, source, cursorStyle, pickbox,
+   *            snap, window, rubber, label } | null
    * }
    */
   draw(s) {
@@ -144,11 +147,151 @@ export class Overlay {
       for (const r of s.readouts) this._label(r.sx, r.sy, r.text, r.align || 'center');
     }
 
-    if (s.snap) this._snapMarker(s.snap);
+    if (s.snap && !s.loupe) this._snapMarker(s.snap);
 
     if (s.cursor && s.cursorStyle !== 'none') this._cursor(s);
 
+    if (s.loupe) this._loupe(s.loupe);
+
     if (s.tooltip) this._tooltip(s.tooltip);
+  }
+
+  /**
+   * Touch precision loupe: a circle magnifying the drawing around the crosshair.
+   * It slides inward at the canvas edges, while still magnifying the crosshair
+   * point, and keeps a dashed leader to the fingertip that drives it.
+   */
+  _loupe(lp) {
+    const c = this.ctx,
+      col = this.colors;
+    const R = lp.radius ?? 36,
+      z = lp.zoom ?? 2;
+    const sx = lp.sx,
+      sy = lp.sy;
+    const pad = 6;
+    const lx = Math.max(R + pad, Math.min(Math.max(R + pad, this.w - R - pad), sx));
+    const ly = Math.max(R + pad, Math.min(Math.max(R + pad, this.h - R - pad), sy));
+    const finger = lp.finger;
+    c.save();
+    if (finger) {
+      // Leader from the fingertip to the lens and a ring around where it touched.
+      const dx = finger.sx - lx,
+        dy = finger.sy - ly;
+      const d = Math.hypot(dx, dy) || 1;
+      const ex = lx + (dx / d) * (R + 3),
+        ey = ly + (dy / d) * (R + 3);
+      c.strokeStyle = col.rubber;
+      c.lineWidth = 1;
+      c.setLineDash([4, 3]);
+      c.beginPath();
+      c.moveTo(ex, ey);
+      c.lineTo(finger.sx, finger.sy);
+      c.stroke();
+      c.setLineDash([]);
+      c.strokeStyle = col.accent;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.arc(finger.sx, finger.sy, 12, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // Magnified content, clipped to the lens.
+    c.save();
+    c.beginPath();
+    c.arc(lx, ly, R, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = col.canvasBg;
+    c.fillRect(lx - R, ly - R, R * 2, R * 2);
+    const src = lp.source;
+    if (src && src.width > 0 && src.height > 0 && this.w > 0 && this.h > 0) {
+      const kx = src.width / this.w,
+        ky = src.height / this.h;
+      const half = R / z;
+      try {
+        c.imageSmoothingEnabled = z <= 2;
+        c.drawImage(src, (sx - half) * kx, (sy - half) * ky, half * 2 * kx, half * 2 * ky, lx - R, ly - R, R * 2, R * 2);
+      } catch {
+        /* context lost: keep the plain lens */
+      }
+    }
+    // Rubber band and selection window live on this layer, so magnify them too.
+    if (lp.rubber && lp.rubber.length) {
+      c.strokeStyle = col.rubber;
+      c.lineWidth = 1;
+      c.setLineDash([6, 4]);
+      c.beginPath();
+      for (const r of lp.rubber) {
+        c.moveTo(lx + (r.x1 - sx) * z, ly + (r.y1 - sy) * z);
+        c.lineTo(lx + (r.x2 - sx) * z, ly + (r.y2 - sy) * z);
+      }
+      c.stroke();
+      c.setLineDash([]);
+    }
+    if (lp.window) {
+      const { x1, y1, x2, y2, crossing } = lp.window;
+      const ax = lx + (x1 - sx) * z,
+        ay = ly + (y1 - sy) * z,
+        bx = lx + (x2 - sx) * z,
+        by = ly + (y2 - sy) * z;
+      const wx = Math.min(ax, bx),
+        wy = Math.min(ay, by),
+        ww = Math.abs(bx - ax),
+        wh = Math.abs(by - ay);
+      c.fillStyle = crossing ? col.crossFill : col.windowFill;
+      c.fillRect(wx, wy, ww, wh);
+      c.strokeStyle = crossing ? col.crossStroke : col.windowStroke;
+      c.lineWidth = 1.5;
+      c.setLineDash(crossing ? [5, 4] : []);
+      c.strokeRect(Math.round(wx) + 0.5, Math.round(wy) + 0.5, Math.round(ww), Math.round(wh));
+      c.setLineDash([]);
+    }
+    if (lp.snap) {
+      // The snap marker at the magnified point (normally the lens centre).
+      this._snapMarker({ ...lp.snap, sx: lx + (lp.snap.sx - sx) * z, sy: ly + (lp.snap.sy - sy) * z, label: null });
+    }
+    // Crosshair (or pick box) at the magnified cursor point.
+    const pb = Math.max(6, (lp.pickbox ?? 5) * 1.4);
+    const arm = 26;
+    c.strokeStyle = col.cursor;
+    c.lineWidth = 1.25;
+    c.beginPath();
+    if (lp.cursorStyle === 'cross' || lp.cursorStyle === 'both') {
+      c.moveTo(lx - arm, ly);
+      c.lineTo(lx - pb, ly);
+      c.moveTo(lx + pb, ly);
+      c.lineTo(lx + arm, ly);
+      c.moveTo(lx, ly - arm);
+      c.lineTo(lx, ly - pb);
+      c.moveTo(lx, ly + pb);
+      c.lineTo(lx, ly + arm);
+      c.stroke();
+    }
+    if (lp.cursorStyle === 'pick' || lp.cursorStyle === 'both') {
+      c.strokeRect(Math.round(lx - pb) + 0.5, Math.round(ly - pb) + 0.5, pb * 2, pb * 2);
+    }
+    c.restore();
+    // Lens rim: a dark halo for any background and an accent ring.
+    c.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.arc(lx, ly, R, 0, Math.PI * 2);
+    c.stroke();
+    c.strokeStyle = col.accent;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(lx, ly, R, 0, Math.PI * 2);
+    c.stroke();
+    if (lp.label) {
+      c.font = '11px system-ui, sans-serif';
+      c.textBaseline = 'middle';
+      // The chip goes on the side away from the finger so the hand never hides
+      // it, and flips to the other side when the lens is against a canvas edge.
+      const gap = R + 15;
+      let ty = finger && finger.sy < ly ? ly + gap : ly - gap;
+      if (ty < 16) ty = ly + gap;
+      if (ty > this.h - 16) ty = ly - gap;
+      this._label(lx, ty, lp.label, 'center');
+    }
+    c.restore();
   }
 
   _cursor(s) {

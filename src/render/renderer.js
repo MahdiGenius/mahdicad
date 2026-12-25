@@ -195,6 +195,11 @@ export class Renderer {
     this.stats = { segments: 0, triangles: 0, chunks: 0, frameMs: 0 };
     this._raf = 0;
     this._lost = false;
+    // True when something changed since the last frame; _drawnStamp is the
+    // animation frame (its rAF timestamp) that last drew, so a synchronous
+    // refresh() in that same frame does not draw twice.
+    this._dirty = true;
+    this._drawnStamp = null;
     this._init();
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -554,11 +559,30 @@ export class Renderer {
   }
 
   invalidate() {
+    this._dirty = true;
     if (this._raf || this._lost) return;
-    this._raf = requestAnimationFrame(() => {
+    this._raf = requestAnimationFrame((stamp) => {
       this._raf = 0;
-      this.frame();
+      this.frame(stamp);
     });
+  }
+
+  /**
+   * Draw the current frame now. The touch loupe copies the canvas right after
+   * this, so the WebGL buffer must be fresh in the same task (it is cleared
+   * once the browser composites the frame). `stamp` is the rAF timestamp of
+   * the overlay paint asking for the refresh: if this animation frame already
+   * drew (and nothing changed since), the buffer is still valid and drawing
+   * again would only double the work.
+   */
+  refresh(stamp) {
+    if (this._lost) return;
+    if (stamp != null && stamp === this._drawnStamp && !this._dirty && !this._raf) return;
+    if (this._raf) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+    }
+    this.frame(stamp ?? null);
   }
 
   // Building -------------------------------------------------------------
@@ -707,8 +731,10 @@ export class Renderer {
 
   // Frame -------------------------------------------------------------------
 
-  frame() {
+  frame(stamp = null) {
     if (!this.drawing || this._lost) return;
+    this._dirty = false;
+    this._drawnStamp = stamp;
     const t0 = performance.now();
     const gl = this.gl;
     const cam = this.camera;

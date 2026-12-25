@@ -3,8 +3,8 @@
  * Edge cases of commands, prompts and grips (degenerate picks, extreme
  * counts, state after cancel), driven headlessly like tests/commands.test.js.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { Editor } from '../src/editor/editor.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Editor, TOUCH_AIM } from '../src/editor/editor.js';
 import { Camera } from '../src/render/camera.js';
 import { Drawing } from '../src/core/drawing.js';
 import { SpatialIndex } from '../src/core/spatial.js';
@@ -14,6 +14,8 @@ globalThis.requestAnimationFrame ??= (cb) => setTimeout(cb, 0);
 globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+// Rollover highlight and overlay repaints are throttled to animation frames.
+const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 function setup() {
   const drawing = new Drawing();
@@ -91,6 +93,10 @@ function setup() {
 let t;
 beforeEach(() => {
   t = setup();
+});
+afterEach(() => {
+  // Drop pending hover frames and snap timers before the environment goes away.
+  t.ed.detach();
 });
 
 /** Mouse events on the canvas, at a world position. */
@@ -494,52 +500,139 @@ const tapAt = (sx, sy, id = 1) => {
   touchAt('pointerup', id, sx, sy);
 };
 
-describe('One-finger drag during commands', () => {
-  it('pans on a drag while LINE waits for a point, and a tap still places the point', async () => {
-    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
-    await t.type('LINE', '0,0');
+describe('Touch precision crosshair', () => {
+  it('puts the crosshair above the finger with a loupe, slides it without panning, and places the point on lift', async () => {
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    await t.type('LINE');
     expect(t.ed.request.kind).toBe('point');
-    // Drag 40 px right and 20 px down from empty space: the view pans, no point is placed.
     touchAt('pointerdown', 1, 300, 300);
+    expect(t.ed.aim).toMatchObject({ sx: 300, sy: 300 - TOUCH_AIM.offset, finger: { sx: 300, sy: 300 } });
+    t.ed.drawOverlay(true);
+    expect(state.loupe).toMatchObject({
+      sx: 300,
+      sy: 300 - TOUCH_AIM.offset,
+      finger: { sx: 300, sy: 300 },
+      radius: TOUCH_AIM.radius,
+      zoom: TOUCH_AIM.zoom,
+      cursorStyle: 'cross',
+    });
+    expect(state.loupe.source).toBeNull();
     touchAt('pointermove', 1, 340, 320);
+    expect(t.ed.aim).toMatchObject({ sx: 340, sy: 320 - TOUCH_AIM.offset });
+    expect(t.ed.camera.state).toEqual({ cx: 0, cy: 0, scale: 4 });
+    expect(t.ed.busy).toBe(true);
     touchAt('pointerup', 1, 340, 320);
-    expect(t.ed.camera.state.cx).toBeCloseTo(-10);
-    expect(t.ed.camera.state.cy).toBeCloseTo(5);
-    expect(t.ed.busy).toBe(true);
-    expect(t.ed.request.kind).toBe('point');
-    expect(t.ed.lastPoint).toEqual({ x: 0, y: 0 });
-    // A tap places the next point where the finger lands, in the panned view.
     await flush();
-    const s = t.ed.camera.toScreen(10, 0);
-    tapAt(s.x, s.y);
-    await flush();
+    expect(t.ed.aim).toBeNull();
+    const want = t.ed.camera.toWorld(340, 320 - TOUCH_AIM.offset);
+    expect(t.ed.lastPoint.x).toBeCloseTo(want.x);
+    expect(t.ed.lastPoint.y).toBeCloseTo(want.y);
+    expect(t.ed.camera.state).toEqual({ cx: 0, cy: 0, scale: 4 });
     expect(t.ed.busy).toBe(true);
-    expect(t.ed.request.kind).toBe('point');
-    expect(t.ed.lastPoint.x).toBeCloseTo(10);
-    expect(t.ed.lastPoint.y).toBeCloseTo(0);
-    await t.type('10,5', '');
-    // The original line, the segment just drawn with the tap and the one from the keyboard.
-    expect(t.all('line')).toHaveLength(3);
+    t.ed.drawOverlay(true);
+    expect(state.loupe).toBeUndefined();
   });
 
-  it('pans on a drag while a command asks for objects, and a tap still selects', async () => {
+  it('snaps to a point just outside the mouse aperture and widens the touch aperture', async () => {
+    add({ type: 'line', x1: 20, y1: 10, x2: 40, y2: 10 });
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    await t.type('LINE');
+    const end = t.ed.camera.toScreen(20, 10);
+    // The crosshair is 12 px from the endpoint: past the 10 px mouse aperture, inside the 24 px touch one.
+    touchAt('pointerdown', 1, end.x + 12, end.y + TOUCH_AIM.offset);
+    t.ed.drawOverlay(true);
+    expect(state.snap).toMatchObject({ mode: 'end' });
+    expect(state.loupe.sx).toBeCloseTo(end.x);
+    expect(state.loupe.sy).toBeCloseTo(end.y);
+    expect(state.loupe.label).toBe('Endpoint');
+    touchAt('pointerup', 1, end.x + 12, end.y + TOUCH_AIM.offset);
+    await flush();
+    expect(t.ed.lastPoint).toEqual({ x: 20, y: 10 });
+  });
+
+  it('flips the crosshair below the finger near the top edge', async () => {
+    await t.type('LINE');
+    touchAt('pointerdown', 1, 300, 30);
+    expect(t.ed.aim).toMatchObject({ sx: 300, sy: 30 + TOUCH_AIM.offset });
+    touchAt('pointerup', 1, 300, 30);
+    await flush();
+    const want = t.ed.camera.toWorld(300, 30 + TOUCH_AIM.offset);
+    expect(t.ed.lastPoint.x).toBeCloseTo(want.x);
+    expect(t.ed.lastPoint.y).toBeCloseTo(want.y);
+  });
+
+  it('lets two fingers pan while a command waits for a point, without placing one', async () => {
+    await t.type('LINE');
+    touchAt('pointerdown', 1, 300, 300);
+    expect(t.ed.aim).toBeTruthy();
+    touchAt('pointerdown', 2, 500, 300);
+    expect(t.ed.aim).toBeNull();
+    touchAt('pointermove', 1, 400, 300);
+    touchAt('pointermove', 2, 600, 300);
+    expect(t.ed.camera.state.cx).toBeCloseTo(-25);
+    touchAt('pointerup', 1, 400, 300);
+    touchAt('pointerup', 2, 600, 300);
+    expect(t.ed.camera.state.cx).toBeCloseTo(-25);
+    expect(t.ed.busy).toBe(true);
+    expect(t.ed.request.kind).toBe('point');
+    expect(t.ed.lastPoint).toBeNull();
+  });
+
+  it('places nothing and clears the crosshair when the touch is cancelled', async () => {
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    await t.type('LINE');
+    touchAt('pointerdown', 1, 300, 300);
+    expect(t.ed.aim).toBeTruthy();
+    touchAt('pointercancel', 1, 300, 300);
+    expect(t.ed.aim).toBeNull();
+    expect(t.ed.lastPoint).toBeNull();
+    expect(t.ed.busy).toBe(true);
+    t.ed.drawOverlay(true);
+    expect(state.loupe).toBeUndefined();
+  });
+
+  it('highlights the object under the crosshair while choosing objects, and picks it on lift', async () => {
     add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    const hover = vi.fn();
+    t.ed.renderer.setHover = hover;
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
     await t.type('ERASE');
     expect(t.ed.request.kind).toBe('select');
-    touchAt('pointerdown', 1, 300, 300);
-    touchAt('pointermove', 1, 320, 300);
-    touchAt('pointerup', 1, 320, 300);
-    expect(t.ed.camera.state.cx).toBeCloseTo(-5);
-    expect(t.ed.window).toBeNull();
-    expect(t.ed.request.kind).toBe('select');
-    // A tap on the line picks it and Enter erases it.
     const s = t.ed.camera.toScreen(5, 0);
-    tapAt(s.x, s.y);
+    touchAt('pointerdown', 1, s.x, s.y + TOUCH_AIM.offset);
+    await frame();
+    await frame();
+    expect(hover).toHaveBeenLastCalledWith(1);
+    t.ed.drawOverlay(true);
+    expect(state.loupe).toMatchObject({ cursorStyle: 'pick', sx: s.x, sy: s.y });
+    touchAt('pointerup', 1, s.x, s.y + TOUCH_AIM.offset);
     await flush();
-    expect(t.ed.selection.size).toBe(1);
+    expect([...t.ed.selection]).toEqual([1]);
     await t.type('');
     expect(t.ed.busy).toBe(false);
     expect(t.all('line')).toHaveLength(0);
+  });
+
+  it('highlights the object under the crosshair for single-object commands', async () => {
+    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    const hover = vi.fn();
+    t.ed.renderer.setHover = hover;
+    await t.type('FILLET');
+    expect(t.ed.request.kind).toBe('entity');
+    const s = t.ed.camera.toScreen(5, 0);
+    touchAt('pointerdown', 1, s.x, s.y + TOUCH_AIM.offset);
+    await frame();
+    expect(hover).toHaveBeenLastCalledWith(1);
+    touchAt('pointerup', 1, s.x, s.y + TOUCH_AIM.offset);
+    await flush();
+    expect(t.ed.request.prompt).toContain('second object');
+    t.ed.cancelAll();
+    await flush();
+    expect(t.ed.busy).toBe(false);
   });
 });
 
@@ -566,27 +659,46 @@ describe('Selection on touch screens', () => {
     expect(t.ed.selection.has(a.id)).toBe(true);
   });
 
-  it('still selects with a window made by two taps, and a drag drops a window begun by a tap', () => {
+  it('picks an object up to a fingertip away from the line', () => {
+    const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    const s = t.ed.camera.toScreen(5, 0);
+    // 16 px from the line: outside a mouse-sized touch radius, inside the fingertip one.
+    tapAt(s.x, s.y + 16);
+    expect([...t.ed.selection]).toEqual([a.id]);
+  });
+
+  it('still selects with a window made by two taps, the second aimed with the crosshair', () => {
     const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
     let s = t.ed.camera.toScreen(-5, 5);
     tapAt(s.x, s.y);
     expect(t.ed.window).toBeTruthy();
     s = t.ed.camera.toScreen(15, -5);
-    tapAt(s.x, s.y, 2);
+    tapAt(s.x, s.y + TOUCH_AIM.offset, 2);
     expect(t.ed.window).toBeNull();
     expect([...t.ed.selection]).toEqual([a.id]);
-    // A window begun by a tap is dropped when the next touch drags to pan.
-    t.ed.clearSelection();
-    t.ed.camera.state = { cx: 0, cy: 0, scale: 4 };
-    s = t.ed.camera.toScreen(-5, 5);
-    tapAt(s.x, s.y, 3);
-    expect(t.ed.window).toBeTruthy();
-    touchAt('pointerdown', 4, 300, 300);
-    touchAt('pointermove', 4, 340, 300);
-    touchAt('pointerup', 4, 340, 300);
+  });
+
+  it('lets a pending window follow the crosshair live while the second finger slides', () => {
+    const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    let s = t.ed.camera.toScreen(-5, 5);
+    tapAt(s.x, s.y);
+    expect(t.ed.window).toMatchObject({ x1: s.x, x2: s.x, y1: s.y, y2: s.y });
+    const c0 = { x: 500, y: 432 };
+    touchAt('pointerdown', 2, c0.x, c0.y + TOUCH_AIM.offset);
+    expect(t.ed.aim).toMatchObject({ sx: c0.x, sy: c0.y });
+    expect(t.ed.window).toMatchObject({ x2: c0.x, y2: c0.y });
+    t.ed.drawOverlay(true);
+    expect(state.loupe).toMatchObject({ sx: c0.x, sy: c0.y });
+    expect(state.window).toMatchObject({ x2: c0.x, y2: c0.y });
+    const c1 = t.ed.camera.toScreen(15, -5);
+    touchAt('pointermove', 2, c1.x, c1.y + TOUCH_AIM.offset);
+    expect(t.ed.window).toMatchObject({ x2: c1.x, y2: c1.y });
+    expect(t.ed.camera.state).toEqual({ cx: 0, cy: 0, scale: 4 });
+    touchAt('pointerup', 2, c1.x, c1.y + TOUCH_AIM.offset);
     expect(t.ed.window).toBeNull();
-    expect(t.ed.camera.state.cx).toBeCloseTo(-10);
-    expect(t.ed.selection.size).toBe(0);
+    expect([...t.ed.selection]).toEqual([a.id]);
   });
 });
 

@@ -59,10 +59,14 @@ without a licence or an installation.
   tabs as tool sheets with search and recent tools, drafting aids over the
   drawing, a quick layer chip, command quick keys and the back gesture to close
   menus and sheets. Selecting objects shows an action bar (Move, Copy, Rotate,
-  Scale, Delete, Properties, Deselect); a tap on empty space deselects, and one
-  finger drags the view even while a command waits for a point. "Install app"
-  in the app menu adds it to the home screen (Android install prompt, or
-  Share ▸ Add to Home Screen on iPhone/iPad).
+  Scale, Delete, Properties, Deselect) and a tap on empty space deselects.
+  When a command asks for a point or an object (or a selection window is being
+  drawn), a fingertip drives a precision crosshair that floats above the
+  finger, with a 2× magnifier showing the drawing, snaps, rubber band and
+  object highlight under it; slide to aim and lift to place. Two fingers pan
+  and pinch at any time, and when no command is waiting one finger still pans
+  the view. "Install app" in the app menu adds it to the home screen (Android
+  install prompt, or Share ▸ Add to Home Screen on iPhone/iPad).
 
 ## Quick start
 
