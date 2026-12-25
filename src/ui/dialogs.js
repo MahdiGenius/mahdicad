@@ -1310,7 +1310,9 @@ export async function commandPalette(app) {
  *
  * For speed on a phone the sheet searches every tab by English tool, command or
  * option name, keeps the last few tools picked in a Recent row, and remembers
- * the last tab opened.
+ * the last tab opened. On a landscape touch screen the sheet becomes a full-height
+ * side drawer with the tabs as a vertical rail (in CSS), so the tablist reports
+ * its orientation and the arrow keys follow it.
  */
 export async function toolSheet(app, tab) {
   const startId = tab?.id || loadPhoneTab() || PHONE_TABS[0].id;
@@ -1323,8 +1325,15 @@ export async function toolSheet(app, tab) {
   savePhoneTab(activeId);
 
   const strip = h('div.ts-tabs', { role: 'tablist', 'aria-label': 'AutoCAD ribbon tabs' });
-  // On a narrow phone the tab strip scrolls sideways and the last tab (Output) waits
-  // off-screen. Edge fades and an arrow hint show that there are more tabs to the side.
+  // Matches the landscape drawer rules in dialogs.css (a touch screen held sideways).
+  const isLandscapeDrawer = () =>
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(orientation: landscape) and (pointer: coarse) and (max-width: 1600px)').matches;
+  const syncTabOrientation = () => strip.setAttribute('aria-orientation', isLandscapeDrawer() ? 'vertical' : 'horizontal');
+  syncTabOrientation();
+  // On a narrow upright phone the tab strip scrolls sideways and the last tab (Output)
+  // waits off-screen. Edge fades and an arrow hint show that there are more tabs to the
+  // side; the landscape drawer hides them because all six tabs are on its rail.
   const stripHint = h('span.ts-tabs-hint', { 'aria-hidden': 'true' }, icon('chevron-right', 16));
   const stripWrap = h('div.ts-tabs-wrap', strip, stripHint);
   const updateTabOverflow = () => {
@@ -1430,10 +1439,11 @@ export async function toolSheet(app, tab) {
         h('span', t.label),
       );
       btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         const ids = PHONE_TABS.map((x) => x.id);
         const i = ids.indexOf(activeId);
-        const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length;
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const j = (i + step + ids.length) % ids.length;
         e.preventDefault();
         selectTab(ids[j], true);
       });
@@ -1607,7 +1617,10 @@ export async function toolSheet(app, tab) {
 
   renderTabs();
   renderCurrent();
-  const onResize = () => updateTabOverflow();
+  const onResize = () => {
+    syncTabOrientation();
+    updateTabOverflow();
+  };
   window.addEventListener('resize', onResize);
   const done = openDialog({
     title: 'AutoCAD tools',

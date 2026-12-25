@@ -62,10 +62,13 @@ without a licence or an installation.
   to zoom), light and dark themes. Phones and tablets get a touch shell by
   default: AutoCAD's ribbon tabs as tool sheets with search and recent tools,
   drafting aids over the drawing, a quick layer chip, command quick keys and
-  the back gesture to close menus and sheets. Tablets keep the same layout with
-  the tool bar and bottom sheets centred and sized for the larger screen, and
-  can switch to the classic AutoCAD ribbon, status bar and ViewCube any time
-  with **AutoCAD interface** in Settings ▸ Interface or the app menu.
+  the back gesture to close menus and sheets. Held sideways, AutoCAD tools
+  opens as a full-height drawer from the left with the ribbon tabs on a
+  vertical rail, so the whole height goes to the tool grid. Tablets keep the
+  same touch layout with the tool bar and other sheets centred and sized for
+  the larger screen, and can switch to the classic AutoCAD ribbon, status bar
+  and ViewCube any time with **AutoCAD interface** in Settings ▸ Interface or
+  the app menu.
   Selecting objects shows an action bar (Move, Copy, Rotate, Scale, Delete,
   Properties, Deselect) and a tap on empty space deselects.
   When a command asks for a point or an object (or a selection window is being
