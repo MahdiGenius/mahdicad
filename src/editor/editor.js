@@ -21,11 +21,10 @@ import { transformEntity } from '../core/geom/index.js';
 import {
   ZOOM_HUD_MS,
   ZOOM_HUD_FADE_MS,
+  clampedZoomScale,
   fitBoxFor,
   fitScaleFor,
   formatZoomPercent,
-  inLocator,
-  locatorFor,
   zoomPercent,
 } from './viewfeedback.js';
 
@@ -119,7 +118,7 @@ export class Editor {
     this.aim = null;
     this._overlayRaf = 0;
     this._hoverTimer = 0;
-    // Zoom readout and drawing locator (see viewfeedback.js).
+    // Zoom readout and the fit floor that stops zooming out at 100% (see viewfeedback.js).
     this._extCache = null;
     this._zoomHud = null;
     this._zoomHudTimer = 0;
@@ -767,10 +766,6 @@ export class Editor {
     this.el.focus({ preventScroll: true });
     const { sx, sy } = this._pos(e);
     const p = { sx, sy, type: e.pointerType, sx0: sx, sy0: sy, t: performance.now(), button: e.button };
-    // Pressing the "Fit drawing" marker is a tap to fit, not a pick; a drag or a
-    // second finger (pinch) cancels it, so the marker never blocks zooming out.
-    // The Pan tool ignores the marker and pans from anywhere.
-    if (e.button === 0 && !this.gesture && !this.panTool && inLocator(this._locator(), sx, sy)) p.locatorPress = true;
     this.pointers.set(e.pointerId, p);
     try {
       this.el.setPointerCapture(e.pointerId);
@@ -782,10 +777,6 @@ export class Editor {
       return;
     }
     if (this.gesture) return;
-    if (p.locatorPress) {
-      e.preventDefault();
-      return;
-    }
     if (e.button === 1 || (e.button === 0 && this.panTool)) {
       e.preventDefault();
       this.panning = { sx, sy, moved: false, id: e.pointerId, mid: e.button === 1 };
@@ -985,18 +976,6 @@ export class Editor {
       p.sx = sx;
       p.sy = sy;
     }
-    // Sliding off the fit marker turns the press into a cancelled tap; pinching
-    // (a second finger) has already cleared the flag in _startGesture. A finger
-    // that slides off with nothing to aim at carries on as a pan from the press.
-    if (p?.locatorPress) {
-      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) return;
-      delete p.locatorPress;
-      if (e.pointerType === 'touch' && !this._canAim()) p.maybePan = true;
-      else {
-        p.panned = true;
-        return;
-      }
-    }
     if (this.gesture) {
       this._updateGesture();
       return;
@@ -1056,12 +1035,6 @@ export class Editor {
     }
     if (!p) return;
     const { sx, sy } = this._pos(e);
-    // A tap on the "Fit drawing" marker returns to the drawing extents.
-    if (p.locatorPress) {
-      delete p.locatorPress;
-      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) this.zoomExtents();
-      return;
-    }
     if (e.pointerType === 'touch') {
       if (this.aim && this.aim.id === e.pointerId) {
         this._moveAim(sx, sy);
@@ -1126,7 +1099,6 @@ export class Editor {
     this.aim = null;
     for (const p of pts) {
       p.panned = true;
-      delete p.locatorPress;
       p.lx = p.sx;
       p.ly = p.sy;
     }
@@ -1141,7 +1113,9 @@ export class Editor {
       d = dist(pts);
     const g = this.gesture;
     this.camera.panBy(m.sx - g.mid.sx, m.sy - g.mid.sy);
-    if (g.dist > 0 && d > 0) this.camera.zoomAt(m.sx, m.sy, d / g.dist);
+    // Pinching in zooms out, but never below the fit view (100%): at the floor the
+    // readout confirms "Zoom 100%" while the fingers keep panning.
+    if (g.dist > 0 && d > 0 && this._zoomAt(m.sx, m.sy, d / g.dist) === 'floor') this._zoomFeedback(true);
     g.mid = m;
     g.dist = d;
     this.viewChanged();
@@ -1169,7 +1143,8 @@ export class Editor {
       // A macOS step is tiny: zoom about as much as a line-mode notch, at most four per event.
       if (macWheel) dy = Math.sign(dy) * Math.min(Math.abs(dy) / MAC_WHEEL_STEP, 4) * 48;
       const k = e.ctrlKey ? 0.01 : 0.0018;
-      this.camera.zoomAt(sx, sy, Math.exp(-dy * k));
+      // Rolling out stops at the fit view (100%), where the readout confirms the floor.
+      if (this._zoomAt(sx, sy, Math.exp(-dy * k)) === 'floor') this._zoomFeedback(true);
     }
     this.viewChanged();
     this._updateCursor(sx, sy);
@@ -1529,8 +1504,8 @@ export class Editor {
 
   /**
    * Visible drawing extents [minX, minY, maxX, maxY], or null when empty. Cached
-   * per drawing revision (edits and layer changes bump it): the locator and zoom
-   * readout ask for it on every frame of a pinch.
+   * per drawing revision (edits and layer changes bump it): the zoom readout and
+   * the 100% floor ask for it on every frame of a pinch.
    */
   _extents() {
     const doc = this.doc;
@@ -1570,6 +1545,10 @@ export class Editor {
     this._zoomHud = { text, until: performance.now() + ZOOM_HUD_MS };
     clearTimeout(this._zoomHudTimer);
     this._zoomHudTimer = 0;
+    // Paint the readout now: zoom changes that never touched the pointer (rail or
+    // navigation buttons, ViewCube, menu commands) do not repaint the overlay
+    // through _updateCursor, so without this the pill would only show up at its fade.
+    this.drawOverlay();
     this._scheduleZoomHudTick();
   }
 
@@ -1604,12 +1583,6 @@ export class Editor {
     this._zoomHud = null;
   }
 
-  /** Where the "Fit drawing" marker goes right now, or null while the drawing is big on screen. */
-  _locator() {
-    const ins = this.ui.locatorInsets?.() ?? this.ui.viewInsets?.() ?? null;
-    return locatorFor(this._extents(), this.camera, ins);
-  }
-
   /** Fit a box into the view, clear of the docked command line, ViewCube and navigation bar (ui.viewInsets). */
   fitView(x0, y0, x1, y1, margin) {
     const c = this.camera;
@@ -1622,8 +1595,38 @@ export class Editor {
     c.cy = (y0 + y1) / 2 + (ins.top - ins.bottom) / (2 * c.scale);
   }
 
+  /**
+   * Zoom about (sx, sy) by `factor`, stopping at the fit view (100%). Returns
+   * 'zoomed' when the scale changed, 'floor' when a zoom-out was held at the fit
+   * scale (the readout then confirms 100%) and 'same' for a no-op at a camera limit.
+   */
+  _zoomAt(sx, sy, factor) {
+    const cam = this.camera;
+    const before = cam.scale;
+    if (!(factor > 0) || factor === 1) return 'same';
+    const target = clampedZoomScale(before, factor, this._referenceScale());
+    if (!(target > 0) || target === before) return factor < 1 ? 'floor' : 'same';
+    cam.zoomAt(sx, sy, target / before);
+    return cam.scale === before ? 'same' : 'zoomed';
+  }
+
   zoomBy(factor) {
-    this.camera.zoomAt(this.camera.width / 2, this.camera.height / 2, factor);
+    // Zooming out from the centre stops at 100%; the readout confirms the floor.
+    if (this._zoomAt(this.camera.width / 2, this.camera.height / 2, factor) === 'floor') this._zoomFeedback(true);
+    this.viewChanged();
+  }
+
+  /** ZOOM Window: fit the picked box, stopping zoom-out at the fit view (100%) like every other zoom. */
+  zoomWindow(x0, y0, x1, y1) {
+    const cam = this.camera;
+    const before = cam.scale;
+    cam.fit(x0, y0, x1, y1, 8);
+    const ref = this._referenceScale();
+    const floor = ref > 0 ? Math.min(before, ref) : 0;
+    if (floor > 0 && cam.scale < floor) {
+      cam.zoomAt(cam.width / 2, cam.height / 2, floor / cam.scale);
+      this._zoomFeedback(true);
+    }
     this.viewChanged();
   }
 
@@ -1654,12 +1657,8 @@ export class Editor {
     const fs = cam.toScreen(c.fx, c.fy);
     const touch = this.lastPointerType === 'touch';
     const cursorPos = c.inside || touch ? (wantsPoint ? { sx: fs.x, sy: fs.y } : { sx: c.sx, sy: c.sy }) : null;
-    // When zooming far out leaves the drawing tinier on screen than a fingertip,
-    // a marker frames where it is and offers a one-tap "Fit drawing" pill.
-    const loc = this._locator();
-    if (loc) loc.hover = !touch && c.inside && inLocator(loc, c.sx, c.sy);
     const state = {
-      cursor: loc?.hover ? null : cursorPos,
+      cursor: cursorPos,
       cursorStyle: wantsPoint ? 'cross' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
       crossSize: wantsPoint ? 40 : 18,
       pickbox: st.pickbox,
@@ -1746,7 +1745,6 @@ export class Editor {
       };
       this.renderer.refresh?.(stamp);
     }
-    if (loc) state.locator = loc;
     const now = typeof stamp === 'number' ? stamp : performance.now();
     const hud = this._zoomHud;
     if (hud && now < hud.until) {
@@ -1758,8 +1756,6 @@ export class Editor {
         alpha: Math.min(1, (hud.until - now) / ZOOM_HUD_FADE_MS),
       };
     }
-    // A pointer cursor over the locator replaces the drawn crosshair, which stays hidden.
-    this.el.style.cursor = loc?.hover ? 'pointer' : '';
     this.overlay.draw(state);
   }
 

@@ -634,7 +634,13 @@ describe('mouse wheel', () => {
     return after.cx !== before.cx || after.cy !== before.cy ? 'pan' : 'none';
   };
 
+  // Start well above the 100% fit view, where zooming out stops.
+  const zoomedIn = () => {
+    t.ed.camera.state = { cx: 0, cy: 0, scale: 40 };
+  };
+
   it('zooms for wheel notches as browsers report them', () => {
+    zoomedIn();
     expect(wheel({ deltaY: 100 })).toBe('zoom'); // Chrome, Windows
     expect(wheel({ deltaY: 3, deltaMode: 1 })).toBe('zoom'); // Firefox, lines
     // Chrome and Firefox on macOS: multiples of 4.000244140625 px.
@@ -643,6 +649,7 @@ describe('mouse wheel', () => {
   });
 
   it('zooms a macOS wheel step like a line-mode notch, capped per event', () => {
+    zoomedIn();
     const ratio = (o) => {
       const s0 = t.ed.camera.state.scale;
       wheel(o);

@@ -1285,82 +1285,6 @@ button.vp-btn:hover {
   color: var(--fg-faint);
 }
 
-/* Numeric quick-entry keypad --------------------------------------------------------------
-   Touch shell only (see the touch shell block below): while a drawing command asks for a
-   point, distance, angle or number it sits above the command line, so coordinates such as
-   12,0 or @10<45 can be tapped without the letter keyboard. A computer, the classic
-   AutoCAD interface, a focused command input and a short visible page never show it. */
-
-.keypad {
-  display: none;
-  border-top: 1px solid var(--border-strong);
-  background: var(--cmd-bg);
-  backdrop-filter: blur(6px);
-}
-
-.keypad-keys {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 6px;
-}
-
-.key {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--bg-elev);
-  color: var(--cmd-fg);
-  font: 600 17px/1 var(--font-mono);
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.key.is-down {
-  border-color: var(--accent);
-  background: var(--bg-pressed);
-}
-
-/* Coordinate symbols read as secondary keys beside the digits. */
-.key-sym {
-  background: var(--bg-panel);
-  color: var(--fg-muted);
-  font-size: 16px;
-}
-
-.key-sym .icon {
-  width: 20px;
-  height: 20px;
-}
-
-.key-enter {
-  grid-column: span 2;
-  gap: 6px;
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-  color: var(--accent-fg);
-  font: 600 13px/1 var(--font-ui);
-}
-
-.key-enter.is-down {
-  background: var(--accent-strong);
-  filter: brightness(1.12);
-}
-
-.key-enter .icon {
-  width: 17px;
-  height: 17px;
-}
-
 /* Selection action bar ------------------------------------------------------------------
    Phone touch shell only (see SelectionBar): while objects are selected it sits above the
    command line with their actions. It stays in normal flow there so the view insets and the
@@ -1939,25 +1863,6 @@ body.clean-screen .app-root {
   .cmd-text {
     font-size: var(--fs-sm);
   }
-  /* While the numeric quick-entry tray is showing, the command input becomes a
-     visible entry field. A long prompt wraps above it and the field takes the full
-     width, so coordinates such as @10<45,-2.5 stay readable while they are tapped. */
-  .cmdline.keypad-open .cmd-main {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .cmdline.keypad-open .cmd-input {
-    flex: 1 1 140px;
-    height: 34px;
-    padding: 0 8px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-md);
-    background: var(--bg-input);
-    color: var(--fg);
-  }
-  .cmdline.keypad-open .cmd-input:focus {
-    border-color: var(--accent);
-  }
   /* Command suggestions are finger-sized rows and never taller than the visible page. */
   .cmd-suggest {
     max-height: calc(var(--app-h, 100dvh) * 0.55);
@@ -1973,16 +1878,6 @@ body.clean-screen .app-root {
     min-height: 34px;
     height: auto;
     padding: 4px 11px;
-  }
-  /* Numeric quick-entry keypad above the command line while a command takes a point,
-     distance, angle or number. It steps aside while the text field itself has focus
-     (the letter keyboard is up) or while the on-screen keyboard shortens the page. */
-  .keypad:not([hidden]) {
-    display: block;
-  }
-  .cmdline.typing .keypad,
-  html.keyboard-open .keypad {
-    display: none;
   }
   .phonebar {
     display: flex;
@@ -2324,22 +2219,6 @@ body.clean-screen .app-root {
     max-height: 46vh;
     overflow-y: auto;
   }
-  /* Little height to spare sideways: the keypad lies flat in one row of 16 keys.
-     The left rail already carries a large Enter key while a command runs, so the
-     tray drops its own Enter and leaves the drawing as much height as possible. */
-  .keypad-keys {
-    grid-template-columns: repeat(16, minmax(0, 1fr));
-    gap: 2px;
-    max-width: 860px;
-    padding: 3px 4px;
-  }
-  .keypad .key {
-    min-width: 0;
-    order: var(--ln);
-  }
-  .keypad .key-enter {
-    display: none;
-  }
   /* On a phone on its side the selection actions fit beside their count in one row,
      scrolling sideways on the narrowest screens. Labels come back beside the icons. */
   .selbar {
@@ -2453,7 +2332,6 @@ body.clean-screen .app-root {
   }
   html.cad-ui .only-phone,
   html.cad-ui .aids-btn,
-  html.cad-ui .keypad,
   html.cad-ui .selbar {
     display: none !important;
   }
@@ -2697,20 +2575,11 @@ body.clean-screen .app-root {
   .viewcube,
   .viewnav,
   .vp-controls,
-  .keypad,
   .selbar {
     display: none !important;
   }
   .cmd-line {
     min-height: 32px;
-  }
-}
-
-/* An upright phone whose on-screen keyboard leaves a short page keeps the keypad out
-   of the way; the keyboard itself takes the numbers then. */
-@media (max-height: 480px) and (orientation: portrait) and (pointer: coarse) {
-  .keypad {
-    display: none !important;
   }
 }
 

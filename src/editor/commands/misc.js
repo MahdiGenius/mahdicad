@@ -50,8 +50,7 @@ export const ZOOM = {
     ed.window = null;
     if (!b || b.option || Math.abs(b.x - a.x) < 1e-12 || Math.abs(b.y - a.y) < 1e-12) return;
     ed.app?.pushView();
-    ed.camera.fit(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), 8);
-    ed.viewChanged();
+    ed.zoomWindow(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y));
   },
 };
 

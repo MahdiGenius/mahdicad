@@ -71,12 +71,8 @@ without a licence or an installation.
   the app menu.
   Selecting objects shows an action bar (Move, Copy, Rotate, Scale, Delete,
   Properties, Deselect) and a tap on empty space deselects.
-  When a command asks for a point, distance, angle or number, a numeric keypad
-  (digits, comma, decimal point, minus, `@`, `<`, Backspace and Enter) sits
-  above the command line so coordinates and lengths can be tapped without the
-  letter keyboard, and command suggestions are finger-sized rows. Held
-  sideways the keypad lies flat in a single row, with the left rail's Enter
-  key finishing the entry, so the drawing keeps as much height as possible.
+  Command suggestions are finger-sized rows, and commands, coordinates and
+  lengths are typed in the command input with the phone's own keyboard.
   When a command asks for a point or an object (or a selection window is being
   drawn), a fingertip drives a precision crosshair that floats above the
   finger, with a 2× magnifier showing the drawing, snaps, rubber band and
@@ -86,9 +82,9 @@ without a licence or an installation.
   Interaction), and grips are drawn larger and caught with a fingertip on touch
   screens. Two fingers pan and pinch at any time, and when no command is
   waiting one finger still pans the view. Zooming shows the zoom percentage
-  against the fit view for a moment; zoomed far out, once the drawing shrinks
-  below a fingertip, a locator frames where it is and a **Fit drawing** button
-  on the marker returns to the drawing extents. "Install app" in the app menu adds it
+  against the fit view for a moment; zooming out stops at the fit view (100%),
+  where the readout confirms it, and turning or resizing the window refits a
+  view that would otherwise fall below 100%. "Install app" in the app menu adds it
   to the home screen (Android install prompt, or Share ▸ Add to Home Screen on
   iPhone/iPad).
 

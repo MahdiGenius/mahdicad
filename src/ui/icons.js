@@ -19,7 +19,6 @@ import {
   ClipboardPaste,
   Cloud,
   Copy as CopyIcon,
-  Delete as BackspaceIcon,
   Download,
   Ellipsis,
   Expand,
@@ -77,7 +76,6 @@ import {
 
 const LUCIDE = {
   'arrow-down-to-line': ArrowDownToLine,
-  backspace: BackspaceIcon,
   check: Check,
   'chevron-down': ChevronDown,
   'chevron-right': ChevronRight,

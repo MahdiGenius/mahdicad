@@ -219,7 +219,6 @@ export class App {
       selectionChanged: () => this.selectionChanged(),
       viewChanged: () => this.viewChanged(),
       viewInsets: () => this.viewInsets(),
-      locatorInsets: () => this.locatorInsets(),
       ucsLift: () => this.ucsLift(),
       commandChanged: (def) => this.commandChanged(def),
       editEntity: (id) => this.editEntity(id),
@@ -270,13 +269,32 @@ export class App {
     if (this.editor.busy) this.editor.cancelAll();
     this.doc = doc;
     this.renderer.setDrawing(doc.drawing);
-    if (doc.view && !doc.fitPending) this.camera.state = doc.view;
-    else this.zoomExtentsSoon(doc);
+    // One drawing hides the tab row on the touch shell: apply that before the fit is
+    // measured, so the opening view fills the drawing area the canvas really has.
+    this.shell?.doctabs?.parentElement?.classList.toggle('single', this.docs.length < 2);
+    const saved = !!(doc.view && !doc.fitPending);
+    if (saved) this.camera.state = doc.view;
     this.editor.attach(doc);
+    if (saved) this.fitIfBelow();
+    else this.zoomExtentsSoon(doc);
     this.shell.emptyState.hidden = true;
     this.cmdline?.selbar?.refresh();
     this.refreshAll();
     this.saveSession();
+  }
+
+  /**
+   * Zooming out stops at the fit view (100%). A view that is below the fit of the
+   * current drawing and canvas (the window grew or turned, or a saved view came
+   * from before the 100% floor) is fitted to its extents so zoom-out starts at 100%.
+   */
+  fitIfBelow() {
+    const ed = this.editor;
+    if (!this.doc || !ed) return false;
+    const ref = ed._referenceScale?.();
+    if (!(ref > 0) || !(this.camera.scale > 0) || this.camera.scale >= ref * (1 - 1e-9)) return false;
+    ed.zoomExtents();
+    return true;
   }
 
   /**
@@ -645,6 +663,8 @@ export class App {
     for (const r of all) if (!session.docs.includes(r.id)) storage.recovery.delete(r.id);
     if (active) this.activate(active);
     else if (this.docs.length) this.activate(this.docs.at(-1));
+    // Views saved below the fit view come back at 100% (zoom-out never goes below it).
+    this.fitIfBelow();
   }
 
   // Files -----------------------------------------------------------------------------
@@ -1265,8 +1285,6 @@ export class App {
     document.documentElement.classList.toggle('cad-ui', next);
     // The classic layout shows the whole navigation bar; bring back the touch fold when leaving it.
     if (next) this.collapseViewNav?.();
-    // The classic layout has no numeric quick-entry keypad above the command line either.
-    this.cmdline?.refreshKeypad?.();
     // Controls that size themselves from the chrome catch up with the new layout.
     this.ribbon?.fit();
     this.editor?.drawOverlay();
@@ -1343,6 +1361,9 @@ export class App {
         const pending = this._afterSize || [];
         this._afterSize = null;
         for (const fn of pending) fn();
+        // A larger canvas (or a turn of the phone) fits more, so a view that ends up
+        // below the new 100% comes back to the fit view instead of zooming out from below it.
+        this.fitIfBelow();
       }
       this.editor.viewChanged();
       // Resizing cleared the overlay; paint it now so the next paint is not blank.
@@ -1366,16 +1387,13 @@ export class App {
   }
 
   /**
-   * Top of the visible command line area: the numeric quick-entry keypad and the
-   * phone selection bar when they show above the input line (hidden copies have
-   * no box), otherwise the input line itself.
+   * Top of the visible command line area: the phone selection bar when it shows
+   * above the input line (a hidden copy has no box), otherwise the input line itself.
    */
   cmdlineTop(line) {
     let top = line.top;
-    for (const el of [this.cmdline?.keypad?.el, this.cmdline?.selbar?.el]) {
-      const r = el?.getBoundingClientRect?.();
-      if (r?.height) top = Math.min(top, r.top);
-    }
+    const r = this.cmdline?.selbar?.el?.getBoundingClientRect?.();
+    if (r?.height) top = Math.min(top, r.top);
     return top;
   }
 
@@ -1399,18 +1417,6 @@ export class App {
     let right = nav.width ? nav.left : Infinity;
     if (cube?.width) right = Math.min(right, cube.left);
     if (right !== Infinity) ins.right = Math.max(0, wrap.right - right);
-    return ins;
-  }
-
-  /** Canvas edges the drawing locator must clear: viewInsets plus the history, keypad and suggestions above the command line. */
-  locatorInsets() {
-    const ins = this.viewInsets();
-    const wrap = this.shell.canvasWrap.getBoundingClientRect();
-    const panel = this.cmdline.el.getBoundingClientRect();
-    if (wrap.width && panel.height) {
-      const bottom = wrap.bottom - panel.top;
-      if (bottom > ins.bottom) ins.bottom = bottom;
-    }
     return ins;
   }
 
@@ -1671,6 +1677,7 @@ export class App {
     const v = this.doc?.viewStack.pop();
     if (!v) return this.cmdline.log('No previous view.', 'muted');
     this.camera.state = v;
+    this.fitIfBelow();
     this.editor.viewChanged();
   }
 

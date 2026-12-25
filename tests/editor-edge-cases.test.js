@@ -459,6 +459,8 @@ describe('Pan tool on touch screens', () => {
   };
 
   it('does not jump when one finger of a pinch lifts and the other keeps moving', async () => {
+    // Large extents: the interim zoom-out stays above the 100% fit floor.
+    add({ type: 'line', x1: -500, y1: 0, x2: 1500, y2: 0 });
     await t.type('PAN');
     touch('pointerdown', 1, 300, 300);
     touch('pointermove', 1, 310, 300);
@@ -478,6 +480,8 @@ describe('Pan tool on touch screens', () => {
   });
 
   it('survives a cancelled finger during the pinch', async () => {
+    // Large extents: the interim zoom-out stays above the 100% fit floor.
+    add({ type: 'line', x1: -500, y1: 0, x2: 1500, y2: 0 });
     await t.type('PAN');
     touch('pointerdown', 1, 300, 300);
     touch('pointerdown', 2, 500, 300);

@@ -38,12 +38,6 @@ export class Overlay {
       axisY: dark ? '#dfe3e8' : '#2b3038',
       rubber: dark ? 'rgba(242, 244, 246, 0.55)' : 'rgba(32, 38, 47, 0.55)',
       canvasBg: v('--bg-canvas', dark ? '#212830' : '#ffffff'),
-      // Drawing locator ("Fit drawing") when zoomed far out; the zoom readout reuses the tooltip chip.
-      locatorBg: v('--bg-elev', dark ? '#2b3038' : '#ffffff'),
-      locatorFg: v('--fg', dark ? '#f2f4f6' : '#1e1e1e'),
-      locatorAccent: v('--accent', '#3f9ee0'),
-      locatorHotBg: v('--accent-strong', '#2b7fc4'),
-      locatorHotFg: v('--accent-fg', '#ffffff'),
     };
   }
 
@@ -68,7 +62,6 @@ export class Overlay {
    *   tooltip: { sx, sy, lines } | null,
    *   loupe: { sx, sy, finger: {sx, sy}, radius, zoom, source, cursorStyle, pickbox,
    *            snap, window, rubber, label } | null,
-   *   locator: { box: {x, y, w, h}, pill: {x, y, w, h}, hit: {x, y, w, h}, arrow, label, hover } | null,
    *   zoomHud: { text, sx, sy, alpha } | null
    * }
    */
@@ -161,80 +154,12 @@ export class Overlay {
 
     if (s.loupe) this._loupe(s.loupe);
 
-    if (s.locator) this._locator(s.locator);
-
     if (s.tooltip) this._tooltip(s.tooltip);
 
     if (s.zoomHud) this._zoomHud(s.zoomHud);
   }
 
-  /**
-   * Drawing locator: shown when zooming out has shrunk the drawing below a
-   * fingertip. A dashed frame marks the spot, a chevron points toward it when
-   * it lies off-screen, and a "Fit drawing" pill below it zooms back to extents
-   * (highlighted while hovered, when the pointer cursor replaces the crosshair).
-   */
-  _locator(loc) {
-    const c = this.ctx,
-      col = this.colors;
-    const b = loc.box,
-      p = loc.pill,
-      hot = !!loc.hover;
-    const shape = (x, y, w, h, r) => {
-      c.beginPath();
-      if (c.roundRect) c.roundRect(x, y, w, h, r);
-      else c.rect(x, y, w, h);
-    };
-    c.save();
-    // Frame round the tiny drawing: a dark halo under the accent makes it readable on any line.
-    c.lineWidth = 4;
-    c.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-    shape(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 5);
-    c.stroke();
-    c.lineWidth = 1.6;
-    c.strokeStyle = col.locatorAccent;
-    c.setLineDash(hot ? [] : [4, 3]);
-    shape(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 5);
-    c.stroke();
-    c.setLineDash([]);
-
-    // Pill: solid accent while hovered, chip-like otherwise.
-    c.fillStyle = hot ? col.locatorHotBg : col.locatorBg;
-    c.strokeStyle = hot ? col.locatorHotBg : col.locatorAccent;
-    c.lineWidth = 1;
-    shape(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1, Math.min(15, (p.h - 1) / 2));
-    c.fill();
-    c.stroke();
-    c.fillStyle = hot ? col.locatorHotFg : col.locatorFg;
-    c.font = '600 12px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(loc.label || 'Fit drawing', p.x + p.w / 2, p.y + p.h / 2 + 0.5);
-
-    // Chevron on the side facing the real spot when the frame had to be clamped into view.
-    if (loc.arrow) {
-      const cx = b.x + b.w / 2;
-      const cy = b.y + b.h / 2;
-      const gap = 4,
-        len = 6,
-        half = 5;
-      let pts;
-      if (loc.arrow === 'left') pts = [[b.x - gap - len, cy], [b.x - gap, cy - half], [b.x - gap, cy + half]];
-      else if (loc.arrow === 'right') pts = [[b.x + b.w + gap + len, cy], [b.x + b.w + gap, cy - half], [b.x + b.w + gap, cy + half]];
-      else if (loc.arrow === 'top') pts = [[cx, b.y - gap - len], [cx - half, b.y - gap], [cx + half, b.y - gap]];
-      else pts = [[cx, p.y + p.h + gap + len], [cx - half, p.y + p.h + gap], [cx + half, p.y + p.h + gap]];
-      c.fillStyle = col.locatorAccent;
-      c.beginPath();
-      c.moveTo(pts[0][0], pts[0][1]);
-      c.lineTo(pts[1][0], pts[1][1]);
-      c.lineTo(pts[2][0], pts[2][1]);
-      c.closePath();
-      c.fill();
-    }
-    c.restore();
-  }
-
-  /** Transient zoom readout ("Zoom 42.1%") as a pill at the top of the visible drawing strip. */
+  /** Transient zoom readout ("Zoom 42.1%", "Zoom 100%" at the floor) as a pill at the top of the visible drawing strip. */
   _zoomHud(hud) {
     const c = this.ctx,
       col = this.colors;

@@ -78,3 +78,63 @@ describe('views of restored and new drawings', () => {
     expect(a.view).toEqual(FIT);
   });
 });
+
+describe('the 100% fit floor when switching drawings', () => {
+  const REF = 2;
+  function appWithFloor() {
+    const app = fakeApp();
+    let zooms = 0;
+    const docbar = document.createElement('div');
+    const doctabs = document.createElement('div');
+    docbar.append(doctabs);
+    app.shell.doctabs = doctabs;
+    app.editor = {
+      busy: false,
+      attach() {},
+      _referenceScale: () => REF,
+      zoomExtents: () => {
+        zooms++;
+        app.camera.state = { cx: 0, cy: 0, scale: REF };
+      },
+    };
+    return { app, docbar, zooms: () => zooms };
+  }
+
+  it('hides the single-drawing tab row before the first fit is measured', () => {
+    const { app, docbar } = appWithFloor();
+    app.addDoc(new Drawing(), 'A');
+    expect(docbar.classList.contains('single')).toBe(true);
+    app.addDoc(new Drawing(), 'B');
+    expect(docbar.classList.contains('single')).toBe(false);
+  });
+
+  it('refits a saved view that sits below the 100% fit of the drawing', async () => {
+    const { app, zooms } = appWithFloor();
+    const a = app.addDoc(new Drawing(), 'A');
+    await frame();
+    const b = app.addDoc(new Drawing(), 'B');
+    await frame();
+    expect(zooms()).toBe(2);
+    // A saved view from before the floor, or from a smaller window.
+    a.view = { cx: 0, cy: 0, scale: 1 };
+    app.activate(a);
+    expect(zooms()).toBe(3);
+    expect(app.camera.state).toEqual({ cx: 0, cy: 0, scale: REF });
+    // A view already at or above 100% is kept as saved.
+    b.view = { cx: 0, cy: 0, scale: 3 };
+    app.activate(b);
+    expect(zooms()).toBe(3);
+    expect(app.camera.state).toEqual({ cx: 0, cy: 0, scale: 3 });
+  });
+
+  it('leaves a view below the fit alone when there is no usable reference scale', () => {
+    const app = fakeApp();
+    let zooms = 0;
+    app.editor = { zoomExtents: () => zooms++, _referenceScale: () => null };
+    app.doc = { view: { cx: 1, cy: 2, scale: 0.5 } };
+    app.camera.state = { ...app.doc.view };
+    expect(app.fitIfBelow()).toBe(false);
+    expect(zooms).toBe(0);
+    expect(app.camera.state).toEqual({ cx: 1, cy: 2, scale: 0.5 });
+  });
+});
