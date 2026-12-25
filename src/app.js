@@ -1264,6 +1264,8 @@ export class App {
     document.documentElement.classList.toggle('cad-ui', next);
     // The classic layout shows the whole navigation bar; bring back the touch fold when leaving it.
     if (next) this.collapseViewNav?.();
+    // The classic layout has no numeric quick-entry keypad above the command line either.
+    this.cmdline?.refreshKeypad?.();
     // Controls that size themselves from the chrome catch up with the new layout.
     this.ribbon?.fit();
     this.editor?.drawOverlay();
@@ -1363,13 +1365,17 @@ export class App {
   }
 
   /**
-   * Top of the visible command line area: the phone selection bar when it
-   * shows above the input line (hidden copies have no box), otherwise the
-   * input line itself.
+   * Top of the visible command line area: the numeric quick-entry keypad and the
+   * phone selection bar when they show above the input line (hidden copies have
+   * no box), otherwise the input line itself.
    */
   cmdlineTop(line) {
-    const bar = this.cmdline?.selbar?.el?.getBoundingClientRect();
-    return bar?.height ? Math.min(line.top, bar.top) : line.top;
+    let top = line.top;
+    for (const el of [this.cmdline?.keypad?.el, this.cmdline?.selbar?.el]) {
+      const r = el?.getBoundingClientRect?.();
+      if (r?.height) top = Math.min(top, r.top);
+    }
+    return top;
   }
 
   /** Fold the touch-shell navigation bar back into its toggle button. */

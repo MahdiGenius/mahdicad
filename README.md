@@ -71,6 +71,10 @@ without a licence or an installation.
   the app menu.
   Selecting objects shows an action bar (Move, Copy, Rotate, Scale, Delete,
   Properties, Deselect) and a tap on empty space deselects.
+  When a command asks for a point, distance, angle or number, a numeric keypad
+  (digits, comma, decimal point, minus, `@`, `<`, Backspace and Enter) sits
+  above the command line so coordinates and lengths can be tapped without the
+  letter keyboard, and command suggestions are finger-sized rows.
   When a command asks for a point or an object (or a selection window is being
   drawn), a fingertip drives a precision crosshair that floats above the
   finger, with a 2× magnifier showing the drawing, snaps, rubber band and

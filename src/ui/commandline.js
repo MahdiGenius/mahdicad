@@ -8,6 +8,8 @@ import { icon } from './icons.js';
 import { showMenu } from './menu.js';
 import { DraftingAids } from './aids.js';
 import { SelectionBar } from './selectionbar.js';
+import { Keypad, KEYPAD_KINDS } from './keypad.js';
+import { PHONE_MEDIA } from './phone-tools.js';
 
 const MAX_HISTORY = 400;
 
@@ -19,6 +21,7 @@ export class CommandLine {
     this.suggestions = [];
     this.suggestIndex = -1;
     this.expanded = false;
+    this._promptKind = null;
 
     this.history = h('div.cmd-history', { role: 'log', 'aria-live': 'polite', 'aria-label': 'Command history' });
     this.promptEl = h('span.cmd-prompt', { 'aria-live': 'polite' });
@@ -51,6 +54,8 @@ export class CommandLine {
     this.cancelBtn = h('button.btn.sm.ghost.cmd-action', { type: 'button', onClick: () => this.app.editor.cancel() }, 'Cancel');
     // Phone touch shell: drafting aids live in a panel off the command line instead of a strip over the drawing.
     this.aids = new DraftingAids(app);
+    // Phone touch shell: numeric quick-entry keys above the command line during drawing prompts.
+    this.keypad = new Keypad(app, this);
     // Phone touch shell: actions for the selected objects sit just above the command line.
     this.selbar = new SelectionBar(app);
     this.line = h(
@@ -62,11 +67,17 @@ export class CommandLine {
       this.expandBtn,
       this.aids.panel,
     );
-    this.el = h('div.cmdline', { role: 'region', 'aria-label': 'Command line' }, this.suggestEl, this.history, this.selbar.el, this.line);
+    this.el = h('div.cmdline', { role: 'region', 'aria-label': 'Command line' }, this.suggestEl, this.history, this.keypad.el, this.selbar.el, this.line);
     this.el.classList.add('idle');
     this._bind();
+    this._watchPhone();
     this.prompt(null);
     this.selbar.refresh();
+  }
+
+  /** Follow the touch-shell media query so the keypad appears or folds when the layout changes. */
+  _watchPhone() {
+    window.matchMedia?.(PHONE_MEDIA)?.addEventListener?.('change', () => this.refreshKeypad());
   }
 
   _bind() {
@@ -76,6 +87,10 @@ export class CommandLine {
       this._suggest();
       this.app.editor?.drawOverlay();
     });
+    // While the command input itself has focus the on-screen letter keyboard is up:
+    // the numeric tray steps aside (the classic interface and computers never show it).
+    inp.addEventListener('focus', () => this.el.classList.add('typing'));
+    inp.addEventListener('blur', () => this.el.classList.remove('typing'));
     // Text picked in the history stays selected until the next press elsewhere
     // (the canvas keeps the browser from clearing it), so Copy can tell text
     // that is meant to be copied from a selection left behind.
@@ -187,6 +202,39 @@ export class CommandLine {
     this.input.value = v;
   }
 
+  /** Type text from the numeric keypad at the caret, leaving focus where it is. */
+  insertText(text) {
+    const inp = this.input;
+    const start = inp.selectionStart ?? inp.value.length;
+    const end = inp.selectionEnd ?? start;
+    inp.value = inp.value.slice(0, start) + text + inp.value.slice(end);
+    const caret = start + text.length;
+    try {
+      inp.setSelectionRange(caret, caret);
+    } catch {
+      /* inputs without a text selection (not the command input) */
+    }
+    this._suggest();
+    this.app.editor?.drawOverlay();
+  }
+
+  /** Delete the character before the caret (or the selected text) from the numeric keypad. */
+  backspace() {
+    const inp = this.input;
+    const start = inp.selectionStart ?? inp.value.length;
+    const end = inp.selectionEnd ?? start;
+    if (start === end && start === 0) return;
+    const from = start === end ? start - 1 : start;
+    inp.value = inp.value.slice(0, from) + inp.value.slice(end);
+    try {
+      inp.setSelectionRange(from, from);
+    } catch {
+      /* inputs without a text selection (not the command input) */
+    }
+    this._suggest();
+    this.app.editor?.drawOverlay();
+  }
+
   /** Whether text in the history is selected (for the browser's own Copy). */
   textSelected() {
     const sel = window.getSelection?.();
@@ -198,8 +246,10 @@ export class CommandLine {
     clear(this.promptEl);
     clear(this.optionsEl);
     const busy = text != null;
+    this._promptKind = busy ? (this.app.editor?.request?.kind ?? null) : null;
     this.el.classList.toggle('busy', busy);
     this.el.classList.toggle('idle', !busy);
+    this.refreshKeypad();
     if (!busy) {
       this.input.placeholder = 'Type a command';
       return;
@@ -223,6 +273,18 @@ export class CommandLine {
         ),
       );
     }
+  }
+
+  /** Show the numeric quick-entry keypad while a drawing prompt takes a point, length, angle or number. */
+  refreshKeypad() {
+    const kind = this._promptKind;
+    const show = !!kind && KEYPAD_KINDS.has(kind) && !this.app.cadUi && !!this.app.isPhoneShell?.();
+    this.keypad.setVisible(show);
+    this.el.classList.toggle('keypad-open', show);
+    // The input is focused only because the letter keyboard was called up (to type
+    // a command or a value): let it go when a numeric prompt starts so that keyboard
+    // closes and the quick-entry tray can take over. Tapping the input brings it back.
+    if (show && document.activeElement === this.input) this.input.blur();
   }
 
   log(text, kind = 'info') {
