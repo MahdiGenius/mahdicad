@@ -546,9 +546,16 @@
 }
 
 .menu-header {
-  padding: 6px 8px 4px;
-  font-size: var(--fs-xs);
+  padding: 8px 8px 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
   color: var(--fg-muted);
+}
+
+.menu-header:first-child {
+  padding-top: 4px;
 }
 
 .layer-menu {
@@ -585,6 +592,16 @@
 @media (pointer: coarse) {
   .menu-item {
     height: 40px;
+  }
+  /* Keyboard shortcuts mean nothing to a finger: the menu stays short and readable. */
+  .menu-kbd {
+    display: none;
+  }
+  .menu-header {
+    padding: 9px 8px 3px;
+  }
+  .menu-header:first-child {
+    padding-top: 4px;
   }
 }
 

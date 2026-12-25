@@ -40,6 +40,7 @@ export function buildShell(app) {
   const helpBtn = h('button.icon-btn', { type: 'button', 'aria-label': 'Help', 'data-tip': 'Help', 'data-tip-keys': 'F1', onClick: () => app.help() }, icon('help', 17));
   // Phone quick layer chip: opens the layer list straight from the title bar.
   const layerChip = h('button.layer-chip.only-phone', { type: 'button', 'aria-label': 'Current layer', 'aria-haspopup': 'menu', onClick: (e) => app.layerMenu(e.currentTarget) });
+  const saveBtn = h('button.icon-btn.only-phone.save-btn', { type: 'button', 'aria-label': 'Save', 'data-tip': 'Save', onClick: () => app.run('SAVE') }, icon('save', 17));
   const moreBtn = h('button.icon-btn.only-phone', { type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', onClick: (e) => app.appMenu(e.currentTarget) }, icon('more', 18));
 
   const titlebar = h(
@@ -59,7 +60,7 @@ export function buildShell(app) {
       ),
     ),
     title,
-    h('div.tb-right', search, themeBtn, helpBtn, github, layerChip, moreBtn),
+    h('div.tb-right', search, themeBtn, helpBtn, github, layerChip, saveBtn, moreBtn),
   );
 
   const doctabs = h('div.doctabs', { role: 'tablist', 'aria-label': 'Open drawings' });
@@ -106,9 +107,26 @@ export function buildShell(app) {
     '<path class="vc-shade" d="M27 27h66l-6.5 6.5h-53zM27 93h66l-6.5-6.5h-53z"/>' +
     '<text class="vc-top" x="60" y="63.8" text-anchor="middle">TOP</text>' +
     '</svg>';
+  // Touch shell: the navigation bar folds into one small button at the top right
+  // of the drawing, leaving the drawing area free until it is opened.
+  const navToggle = h(
+    'button.icon-btn.nav-toggle',
+    {
+      type: 'button',
+      'aria-label': 'Navigation tools',
+      'aria-expanded': 'false',
+      onClick: () => {
+        const open = nav.classList.toggle('open');
+        navToggle.setAttribute('aria-expanded', String(open));
+      },
+    },
+    h('span.nav-toggle-open', icon('pan', 18)),
+    h('span.nav-toggle-close', icon('x', 18)),
+  );
   const nav = h(
     'div.viewnav',
     { role: 'toolbar', 'aria-label': 'Navigation', 'aria-orientation': 'vertical' },
+    navToggle,
     navBtn(app, 'pan', 'Pan', () => app.run('PAN')),
     navBtn(app, 'zoom-extents', 'Zoom extents', () => app.editor.zoomExtents()),
     navBtn(app, 'zoom-window', 'Zoom window', () => app.run('ZOOM', { mode: 'window' })),
@@ -130,11 +148,24 @@ export function buildShell(app) {
   const phonebar = h('nav.phonebar', { 'aria-label': 'AutoCAD ribbon tabs' });
 
   const root = h('div.app-root', titlebar, h('div.ribbon-slot'), docbar, workspace, h('div.status-slot'), phonebar);
-  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, layerChip, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
+  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, layerChip, saveBtn, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
 }
 
 function navBtn(app, ic, label, fn) {
-  return h('button.icon-btn.nav-btn', { type: 'button', 'aria-label': label, 'data-tip': label, onClick: fn }, icon(ic, 17));
+  return h(
+    'button.icon-btn.nav-btn',
+    {
+      type: 'button',
+      'aria-label': label,
+      'data-tip': label,
+      onClick: () => {
+        // Choosing a tool folds the touch-shell navigation list away again.
+        app.collapseViewNav?.();
+        fn();
+      },
+    },
+    icon(ic, 17),
+  );
 }
 
 function focusVisible(el) {

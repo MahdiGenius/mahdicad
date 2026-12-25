@@ -192,6 +192,28 @@
   display: none !important;
 }
 
+/* Phone title bar Save button: lights up while the drawing has unsaved edits. */
+.save-btn {
+  position: relative;
+}
+
+.save-btn.dirty {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.save-btn.dirty::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-app);
+}
+
 /* Phone title bar layer chip: swatch, current layer name, and the layer list on tap. */
 .layer-chip {
   display: inline-flex;
@@ -967,6 +989,32 @@ button.vp-btn:hover {
   color: var(--canvas-overlay-fg);
 }
 
+/* The touch shell folds the navigation bar into this one toggle button
+   (it stays in the DOM on every layout, and only shows on the touch shell). */
+.viewnav .nav-toggle {
+  display: none;
+  color: var(--canvas-overlay-fg);
+}
+
+.nav-toggle-open,
+.nav-toggle-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.viewnav .nav-toggle-close {
+  display: none;
+}
+
+.viewnav.open .nav-toggle-open {
+  display: none;
+}
+
+.viewnav.open .nav-toggle-close {
+  display: inline-flex;
+}
+
 .viewnav .nav-btn:hover,
 .viewnav .nav-btn:focus-visible {
   background: color-mix(in srgb, var(--canvas-overlay-fg) 18%, transparent);
@@ -1698,18 +1746,40 @@ body.clean-screen .app-root {
   .only-phone {
     display: inline-flex !important;
   }
+  /* One open drawing: its name is in the title bar, so the tab row steps aside. */
+  html:not(.cad-ui) .docbar.single {
+    display: none;
+  }
   .titlebar {
+    gap: 4px;
     padding: 0 4px;
   }
   .title {
     justify-content: center;
   }
+  html:not(.cad-ui) .title {
+    gap: 4px;
+  }
   .qat {
     margin-left: 0;
   }
+  .app-btn {
+    min-width: 44px;
+    height: 44px;
+    padding: 0 5px 0 3px;
+  }
   .qat-btn {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+  /* Phone title bar: the layer chip, Save and More are finger-sized too. */
+  .layer-chip {
+    height: 44px;
+    padding: 0 8px;
+  }
+  .tb-right .icon-btn.only-phone {
+    width: 44px;
+    height: 44px;
   }
   .docbar {
     padding: 0 4px;
@@ -1719,21 +1789,72 @@ body.clean-screen .app-root {
   .vp-controls {
     display: none;
   }
+  /* Touch shell navigation: one small toggle button opens the tool list, and the
+     bar fits the drawing height (scrolling only on a very short screen). */
+  html:not(.cad-ui) .viewnav {
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
   .viewnav {
     top: 8px;
     right: 8px;
   }
-  .nav-btn {
-    width: 38px;
-    height: 38px;
+  html:not(.cad-ui) .viewnav .nav-toggle {
+    display: inline-flex;
+  }
+  html:not(.cad-ui) .viewnav:not(.open) .nav-btn {
+    display: none;
+  }
+  .nav-btn,
+  .viewnav .nav-toggle {
+    width: 44px;
+    height: 44px;
   }
   /* Drafting aids button in the command line, beside the history button. */
   .aids-btn {
     display: inline-flex;
   }
-  /* Selection actions above the command line, only while objects are selected. */
+  /* Command line buttons are finger-sized touch targets. */
+  .cmd-btn {
+    width: 44px;
+    height: 44px;
+  }
+  /* Selection actions above the command line, only while objects are selected.
+     One compact row: count, Deselect and the actions share a single 44px-high strip. */
   .selbar:not([hidden]) {
     display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px 2px 10px;
+  }
+  .selbar-head {
+    flex: none;
+    gap: 6px;
+    padding: 0;
+  }
+  .selbar-deselect {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .selbar-actions {
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .selbar-btn {
+    flex: 1 1 0;
+    flex-direction: row;
+    gap: 5px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 12px;
   }
   .cmd-line {
     min-height: 44px;
@@ -1792,6 +1913,71 @@ body.clean-screen .app-root {
   }
 }
 
+/* Portrait phones: the selection bar keeps one finger-sized icon row. The count
+   and Deselect lead; Move, Copy, Rotate, Scale, Delete and Properties share the
+   rest of the width as 44px icon buttons (their names stay for screen readers).
+   A palette above it never needs a second line; labels come back sideways. */
+@media (max-width: 599px) {
+  .selbar:not([hidden]) {
+    gap: 2px;
+    padding: 2px 3px 2px 5px;
+  }
+  .selbar-head {
+    gap: 2px;
+  }
+  .selbar-count {
+    flex: none;
+    width: 40px;
+    font-size: 10px;
+    line-height: 1.06;
+    text-align: center;
+    letter-spacing: 0;
+  }
+  .selbar-deselect {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+  .selbar-deselect span,
+  .selbar-btn span {
+    display: none;
+  }
+  .selbar-actions {
+    gap: 0;
+  }
+  .selbar-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+}
+
+/* Narrow phones: six 44px buttons and the layer chip leave little room for the
+   drawing name, so the chip keeps its colour swatch and the layer list on tap
+   while the title bar keeps room for the name and its Edited mark. */
+@media (max-width: 430px) {
+  html:not(.cad-ui) .titlebar {
+    gap: 2px;
+    padding: 0 3px;
+  }
+  html:not(.cad-ui) .tb-left,
+  html:not(.cad-ui) .tb-right {
+    gap: 1px;
+  }
+  html:not(.cad-ui) .layer-chip {
+    justify-content: center;
+    gap: 2px;
+    width: 44px;
+    max-width: 44px;
+    padding: 0;
+  }
+  html:not(.cad-ui) .layer-chip-name {
+    display: none;
+  }
+}
+
 /* Tablet touch shell: the same tool bar and command line as a phone, with the
    controls centred and a little larger instead of stretched across the screen.
    The AutoCAD interface switch above excludes classic chrome, which keeps the
@@ -1802,8 +1988,8 @@ body.clean-screen .app-root {
     padding: 0 10px;
   }
   .qat-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
   .docbar {
     padding: 0 10px;
@@ -1963,7 +2149,7 @@ body.clean-screen .app-root {
 
 @media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
   .app-root {
-    --titlebar-h: 42px;
+    --titlebar-h: 46px;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: var(--titlebar-h) auto minmax(0, 1fr);
   }
@@ -2027,7 +2213,7 @@ body.clean-screen .app-root {
     overflow-y: auto;
   }
   /* On a phone on its side the selection actions fit beside their count in one row,
-     scrolling sideways on the narrowest screens. */
+     scrolling sideways on the narrowest screens. Labels come back beside the icons. */
   .selbar {
     flex-direction: row;
     align-items: center;
@@ -2040,9 +2226,23 @@ body.clean-screen .app-root {
     gap: 6px;
     padding: 0;
   }
+  .selbar-count {
+    width: auto;
+    font-size: var(--fs-xs);
+    line-height: normal;
+    letter-spacing: 0.2px;
+    text-align: left;
+  }
   .selbar-deselect {
-    min-height: 34px;
-    padding: 0 6px;
+    width: auto;
+    min-height: 44px;
+    padding: 0 8px;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .selbar-deselect span,
+  .selbar-btn span {
+    display: inline;
   }
   .selbar-actions {
     flex: 1;
@@ -2057,8 +2257,8 @@ body.clean-screen .app-root {
     flex: 0 0 auto;
     flex-direction: row;
     gap: 4px;
-    min-height: 38px;
-    padding: 0 8px;
+    min-height: 44px;
+    padding: 0 10px;
     font-size: 12px;
   }
   /* A palette over the right of the drawing keeps the command line and navigation clear of it. */

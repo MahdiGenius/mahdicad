@@ -356,11 +356,20 @@ export class App {
     if (!d) {
       this.shell.title.textContent = APP_NAME;
       document.title = APP_NAME;
-      return;
+    } else {
+      clear(this.shell.title).append(h('span.title-name', d.name));
+      if (d.drawing.modified) this.shell.title.append(h('span.title-mod', 'Edited'));
+      document.title = `${d.drawing.modified ? '* ' : ''}${d.name} - ${APP_NAME}`;
     }
-    clear(this.shell.title).append(h('span.title-name', d.name));
-    if (d.drawing.modified) this.shell.title.append(h('span.title-mod', 'Edited'));
-    document.title = `${d.drawing.modified ? '* ' : ''}${d.name} - ${APP_NAME}`;
+    // The phone title bar Save button lights up while the drawing has unsaved edits.
+    const save = this.shell?.saveBtn;
+    if (save) {
+      const dirty = !!d?.drawing.modified;
+      save.disabled = !d;
+      save.classList.toggle('dirty', dirty);
+      save.dataset.dirty = String(dirty);
+      save.dataset.tip = dirty ? 'Save changes' : 'Save';
+    }
   }
 
   updateUndo() {
@@ -1253,6 +1262,8 @@ export class App {
       /* ignore */
     }
     document.documentElement.classList.toggle('cad-ui', next);
+    // The classic layout shows the whole navigation bar; bring back the touch fold when leaving it.
+    if (next) this.collapseViewNav?.();
     // Controls that size themselves from the chrome catch up with the new layout.
     this.ribbon?.fit();
     this.editor?.drawOverlay();
@@ -1359,6 +1370,14 @@ export class App {
   cmdlineTop(line) {
     const bar = this.cmdline?.selbar?.el?.getBoundingClientRect();
     return bar?.height ? Math.min(line.top, bar.top) : line.top;
+  }
+
+  /** Fold the touch-shell navigation bar back into its toggle button. */
+  collapseViewNav() {
+    const nav = this.shell?.nav;
+    if (!nav?.classList.contains('open')) return;
+    nav.classList.remove('open');
+    nav.querySelector('.nav-toggle')?.setAttribute('aria-expanded', 'false');
   }
 
   /** Canvas edges covered by the docked command line, ViewCube and navigation bar, in px. */
@@ -1824,24 +1843,30 @@ export class App {
 
   appMenu(anchor) {
     const install = installKind({ prompt: this.installPrompt });
+    // Grouped under small headings so the menu is easy to scan on a phone; separators
+    // set the file, exchange, settings and help groups apart.
     const items = [
+      { header: 'File' },
       { label: 'New', icon: 'file-plus', shortcut: `${MOD}+N`, action: () => this.run('NEW') },
       { label: 'Open...', icon: 'folder-open', shortcut: `${MOD}+O`, action: () => this.run('OPEN') },
-      { label: 'Open sample drawing', icon: 'file-text', action: () => this.openSample() },
       { label: 'Save', icon: 'save', shortcut: `${MOD}+S`, action: () => this.run('SAVE') },
       { label: 'Save as...', icon: 'save-all', shortcut: `${MOD}+Shift+S`, action: () => this.run('SAVEAS') },
       { label: 'My drawings...', icon: 'folder', action: () => this.run('MYDRAWINGS') },
+      { label: 'Open sample drawing', icon: 'file-text', action: () => this.openSample() },
       { separator: true },
+      { header: 'Import & export' },
       { label: 'Import DXF or DWG...', icon: 'upload', action: () => this.run('IMPORT') },
       { label: 'Export...', icon: 'download', action: () => this.run('EXPORT') },
       { label: 'Plot...', icon: 'printer', shortcut: `${MOD}+P`, action: () => this.run('PLOT') },
       { separator: true },
+      { header: 'Settings & app' },
       { label: 'Drawing units...', icon: 'units', action: () => this.run('UNITS') },
       { label: 'Purge unused...', icon: 'trash', action: () => this.run('PURGE') },
       { label: 'Settings...', icon: 'settings', action: () => this.run('OPTIONS') },
       ...(install ? [{ label: 'Install app', icon: install === 'ios' ? 'share' : 'download', action: () => this.install() }] : []),
       ...(this.isPhoneShell() ? [{ label: 'AutoCAD interface', icon: 'layout', checked: !!this.cadUi, action: () => this.setCadUi(!this.cadUi) }] : []),
       { separator: true },
+      { header: 'Help' },
       { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.shortcuts() },
       { label: 'Help', icon: 'help', shortcut: 'F1', action: () => this.help() },
       { label: 'Source code on GitHub', icon: 'github', action: () => window.open(REPO_URL, '_blank', 'noopener') },

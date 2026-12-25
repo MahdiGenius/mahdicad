@@ -1415,6 +1415,10 @@ export class Editor {
     if (!this.doc) return;
     const sel = this.selection;
     if (!sel.size || sel.size > 200 || this.active) return;
+    // Touch shell: several selected objects keep the drawing clean. The action bar
+    // above the command line offers Move, Copy, Rotate, Scale, Delete and Properties;
+    // only a single selected object shows its grips (the classic AutoCAD interface keeps them).
+    if (sel.size > 1 && this.app?.isPhoneShell?.() && !this.app?.cadUi) return;
     for (const id of sel) {
       const e = this.drawing.get(id);
       if (!e || !this.drawing.layerEditable(e.layer)) continue;

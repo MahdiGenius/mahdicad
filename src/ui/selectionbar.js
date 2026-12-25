@@ -29,7 +29,7 @@ export class SelectionBar {
 
     const deselect = h(
       'button.selbar-deselect',
-      { type: 'button', 'data-action': 'deselect', onClick: () => this._deselect() },
+      { type: 'button', 'data-action': 'deselect', 'aria-label': 'Deselect', onClick: () => this._deselect() },
       icon('x', 15),
       h('span', 'Deselect'),
     );
@@ -42,6 +42,7 @@ export class SelectionBar {
         {
           type: 'button',
           'data-action': a.cmd || a.action,
+          'aria-label': a.label,
           onClick: () => this._run(a),
         },
         icon(a.icon, 18),
