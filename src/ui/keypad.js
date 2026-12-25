@@ -20,28 +20,28 @@ export const KEYPAD_KINDS = new Set(['point', 'distance', 'angle', 'number']);
  *   1 2 3  @  <  ⌫
  *   4 5 6  -  ,  .
  *   7 8 9  0  [ Enter ]
- * `lo` is the order in the flat two-row sideways tray:
- *   1 2 3 4 5 6 7 8 9 ⌫
- *   @ < - , . 0 [ Enter ]
+ * `ln` is the order in the flat single-row sideways tray of phones held landscape,
+ * where the left rail already shows a large Enter key and Enter steps out:
+ *   1 2 3 4 5 6 7 8 9 0 , . - @ < ⌫
  */
 const KEYS = [
-  { id: '1', label: '1', text: '1', lo: 0 },
-  { id: '2', label: '2', text: '2', lo: 1 },
-  { id: '3', label: '3', text: '3', lo: 2 },
-  { id: '@', label: 'Relative @', text: '@', lo: 10, sym: true },
-  { id: '<', label: 'Angle <', text: '<', lo: 11, sym: true },
-  { id: 'backspace', label: 'Backspace', action: 'backspace', lo: 9, sym: true, icon: 'backspace' },
-  { id: '4', label: '4', text: '4', lo: 3 },
-  { id: '5', label: '5', text: '5', lo: 4 },
-  { id: '6', label: '6', text: '6', lo: 5 },
-  { id: '-', label: 'Minus', text: '-', lo: 12, sym: true },
-  { id: ',', label: 'Comma', text: ',', lo: 13, sym: true },
-  { id: '.', label: 'Decimal point', text: '.', lo: 14, sym: true },
-  { id: '7', label: '7', text: '7', lo: 6 },
-  { id: '8', label: '8', text: '8', lo: 7 },
-  { id: '9', label: '9', text: '9', lo: 8 },
-  { id: '0', label: '0', text: '0', lo: 15 },
-  { id: 'enter', label: 'Enter', action: 'enter', lo: 16, enter: true },
+  { id: '1', label: '1', text: '1', ln: 0 },
+  { id: '2', label: '2', text: '2', ln: 1 },
+  { id: '3', label: '3', text: '3', ln: 2 },
+  { id: '@', label: 'Relative @', text: '@', ln: 13, sym: true },
+  { id: '<', label: 'Angle <', text: '<', ln: 14, sym: true },
+  { id: 'backspace', label: 'Backspace', action: 'backspace', ln: 15, sym: true, icon: 'backspace' },
+  { id: '4', label: '4', text: '4', ln: 3 },
+  { id: '5', label: '5', text: '5', ln: 4 },
+  { id: '6', label: '6', text: '6', ln: 5 },
+  { id: '-', label: 'Minus', text: '-', ln: 12, sym: true },
+  { id: ',', label: 'Comma', text: ',', ln: 10, sym: true },
+  { id: '.', label: 'Decimal point', text: '.', ln: 11, sym: true },
+  { id: '7', label: '7', text: '7', ln: 6 },
+  { id: '8', label: '8', text: '8', ln: 7 },
+  { id: '9', label: '9', text: '9', ln: 8 },
+  { id: '0', label: '0', text: '0', ln: 9 },
+  { id: 'enter', label: 'Enter', action: 'enter', ln: 16, enter: true },
 ];
 
 export class Keypad {
@@ -64,7 +64,7 @@ export class Keypad {
           // The button's text names it for digits and Enter; symbols get spoken names.
           'aria-label': k.sym ? k.label : null,
           'data-key': k.id,
-          style: `--lo:${k.lo}`,
+          style: `--ln:${k.ln}`,
         },
         k.icon ? icon(k.icon, 20) : k.enter ? [icon('check', 17), h('span', 'Enter')] : k.text,
       );

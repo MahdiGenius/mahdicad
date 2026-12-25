@@ -115,13 +115,18 @@ describe('numeric quick-entry keypad', () => {
     expect(el.childNodes.length).toBeGreaterThan(0);
   });
 
-  it('orders its keys for the flat two-row sideways tray', () => {
+  it('orders its keys for the flat single-row sideways tray', () => {
     const { cl } = setup();
-    const order = [...cl.keypad.el.querySelectorAll('button.key')]
-      .map((b) => ({ id: b.dataset.key, lo: Number(b.style.getPropertyValue('--lo')) }))
-      .sort((a, b) => a.lo - b.lo)
-      .map((k) => k.id);
-    expect(order).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'backspace', '@', '<', '-', ',', '.', '0', 'enter']);
+    const keys = [...cl.keypad.el.querySelectorAll('button.key')].map((b) => ({
+      id: b.dataset.key,
+      ln: Number(b.style.getPropertyValue('--ln')),
+    }));
+    // Every key has its own slot in the sideways row.
+    expect(new Set(keys.map((k) => k.ln)).size).toBe(keys.length);
+    const order = [...keys].sort((a, b) => a.ln - b.ln).map((k) => k.id);
+    expect(order).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', ',', '.', '-', '@', '<', 'backspace', 'enter']);
+    // Enter is last in the ordering and hidden sideways (the rail holds a large Enter key).
+    expect(order.slice(0, 16)).not.toContain('enter');
   });
 
   it('appears for point, distance, angle and number prompts, and stays shut for other prompts', () => {
@@ -423,10 +428,13 @@ describe('numeric keypad styles', () => {
     expect(rules).toMatch(/\.cmdline\.keypad-open \.cmd-input:focus \{ border-color: var\(--accent\); \}/);
   });
 
-  it('lays the sideways keypad flat in two rows of ten keys', () => {
-    expect(landscape).toMatch(/\.keypad-keys \{ grid-template-columns: repeat\(10, minmax\(0, 1fr\)\); gap: 3px; max-width: none; padding: 4px 6px; \}/);
-    expect(landscape).toMatch(/\.keypad \.key \{ order: var\(--lo\); \}/);
-    expect(landscape).toMatch(/\.keypad \.key-enter \{ grid-column: span 4; \}/);
+  it('lays the sideways keypad flat in one row of sixteen keys, using the rail Enter', () => {
+    expect(landscape).toMatch(/\.keypad-keys \{ grid-template-columns: repeat\(16, minmax\(0, 1fr\)\); gap: 2px; max-width: 860px; padding: 3px 4px; \}/);
+    // Keys may be a little narrower than 44 px on the smallest phones instead of overflowing the row.
+    expect(landscape).toMatch(/\.keypad \.key \{ min-width: 0; order: var\(--ln\); \}/);
+    expect(landscape).toMatch(/\.keypad \.key-enter \{ display: none; \}/);
+    // The tray itself stays a single row of 44 px keys (no taller than needed).
+    expect(landscape).not.toMatch(/\.keypad-keys \{[^}]*repeat\(10/);
   });
 
   it('stays out of the way when the visible page is too short for it', () => {

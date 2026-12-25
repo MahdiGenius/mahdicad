@@ -219,6 +219,7 @@ export class App {
       selectionChanged: () => this.selectionChanged(),
       viewChanged: () => this.viewChanged(),
       viewInsets: () => this.viewInsets(),
+      locatorInsets: () => this.locatorInsets(),
       ucsLift: () => this.ucsLift(),
       commandChanged: (def) => this.commandChanged(def),
       editEntity: (id) => this.editEntity(id),
@@ -1398,6 +1399,18 @@ export class App {
     let right = nav.width ? nav.left : Infinity;
     if (cube?.width) right = Math.min(right, cube.left);
     if (right !== Infinity) ins.right = Math.max(0, wrap.right - right);
+    return ins;
+  }
+
+  /** Canvas edges the drawing locator must clear: viewInsets plus the history, keypad and suggestions above the command line. */
+  locatorInsets() {
+    const ins = this.viewInsets();
+    const wrap = this.shell.canvasWrap.getBoundingClientRect();
+    const panel = this.cmdline.el.getBoundingClientRect();
+    if (wrap.width && panel.height) {
+      const bottom = wrap.bottom - panel.top;
+      if (bottom > ins.bottom) ins.bottom = bottom;
+    }
     return ins;
   }
 

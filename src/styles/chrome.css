@@ -2324,18 +2324,21 @@ body.clean-screen .app-root {
     max-height: 46vh;
     overflow-y: auto;
   }
-  /* Little height to spare sideways: the keypad lies flat in two rows of ten keys. */
+  /* Little height to spare sideways: the keypad lies flat in one row of 16 keys.
+     The left rail already carries a large Enter key while a command runs, so the
+     tray drops its own Enter and leaves the drawing as much height as possible. */
   .keypad-keys {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 3px;
-    max-width: none;
-    padding: 4px 6px;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 2px;
+    max-width: 860px;
+    padding: 3px 4px;
   }
   .keypad .key {
-    order: var(--lo);
+    min-width: 0;
+    order: var(--ln);
   }
   .keypad .key-enter {
-    grid-column: span 4;
+    display: none;
   }
   /* On a phone on its side the selection actions fit beside their count in one row,
      scrolling sideways on the narrowest screens. Labels come back beside the icons. */

@@ -18,6 +18,16 @@ import { parsePointInput, matchOption, parseNumber } from './input.js';
 import { baseProps } from '../core/schema.js';
 import { formatLinear, formatAngle, formatDirection, parseAngle } from '../core/units.js';
 import { transformEntity } from '../core/geom/index.js';
+import {
+  ZOOM_HUD_MS,
+  ZOOM_HUD_FADE_MS,
+  fitBoxFor,
+  fitScaleFor,
+  formatZoomPercent,
+  inLocator,
+  locatorFor,
+  zoomPercent,
+} from './viewfeedback.js';
 
 export class CancelError extends Error {
   constructor() {
@@ -109,6 +119,12 @@ export class Editor {
     this.aim = null;
     this._overlayRaf = 0;
     this._hoverTimer = 0;
+    // Zoom readout and drawing locator (see viewfeedback.js).
+    this._extCache = null;
+    this._zoomHud = null;
+    this._zoomHudTimer = 0;
+    this._lastScale = undefined;
+    this._pointRef = null;
     // Prompts set aside while a transparent command (pan, zoom) runs.
     this._parked = [];
     this._bind();
@@ -126,6 +142,11 @@ export class Editor {
     this.acquired = [];
     this._acqKey = null;
     this.aim = null;
+    this._extCache = null;
+    this._clearZoomHud();
+    this._lastScale = this.camera.scale;
+    // A lone point keeps the scale it had when zoomed to; that scale is its 100%.
+    this._pointRef = this.camera.scale;
     this.renderer.setSelection(doc.selection);
     this.refreshGrips();
     this.drawOverlay();
@@ -338,6 +359,9 @@ export class Editor {
     cancelAnimationFrame(this._hoverRaf);
     cancelAnimationFrame(this._overlayRaf);
     this._hoverRaf = this._overlayRaf = 0;
+    this._clearZoomHud();
+    this._extCache = null;
+    if (this.el?.style) this.el.style.cursor = '';
     const wasActive = !!this.active;
     this.active = null;
     this._resetCommandState();
@@ -742,7 +766,12 @@ export class Editor {
     this.shiftDown = e.shiftKey;
     this.el.focus({ preventScroll: true });
     const { sx, sy } = this._pos(e);
-    this.pointers.set(e.pointerId, { sx, sy, type: e.pointerType, sx0: sx, sy0: sy, t: performance.now(), button: e.button });
+    const p = { sx, sy, type: e.pointerType, sx0: sx, sy0: sy, t: performance.now(), button: e.button };
+    // Pressing the "Fit drawing" marker is a tap to fit, not a pick; a drag or a
+    // second finger (pinch) cancels it, so the marker never blocks zooming out.
+    // The Pan tool ignores the marker and pans from anywhere.
+    if (e.button === 0 && !this.gesture && !this.panTool && inLocator(this._locator(), sx, sy)) p.locatorPress = true;
+    this.pointers.set(e.pointerId, p);
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
@@ -753,6 +782,10 @@ export class Editor {
       return;
     }
     if (this.gesture) return;
+    if (p.locatorPress) {
+      e.preventDefault();
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && this.panTool)) {
       e.preventDefault();
       this.panning = { sx, sy, moved: false, id: e.pointerId, mid: e.button === 1 };
@@ -766,7 +799,6 @@ export class Editor {
       return;
     }
     if (e.button !== 0) return;
-    const p = this.pointers.get(e.pointerId);
     p.downCursor = { ...this.cursor };
     if (e.pointerType === 'touch') {
       // While a prompt (or a pending selection window) needs aiming, the finger
@@ -953,6 +985,18 @@ export class Editor {
       p.sx = sx;
       p.sy = sy;
     }
+    // Sliding off the fit marker turns the press into a cancelled tap; pinching
+    // (a second finger) has already cleared the flag in _startGesture. A finger
+    // that slides off with nothing to aim at carries on as a pan from the press.
+    if (p?.locatorPress) {
+      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) return;
+      delete p.locatorPress;
+      if (e.pointerType === 'touch' && !this._canAim()) p.maybePan = true;
+      else {
+        p.panned = true;
+        return;
+      }
+    }
     if (this.gesture) {
       this._updateGesture();
       return;
@@ -1012,6 +1056,12 @@ export class Editor {
     }
     if (!p) return;
     const { sx, sy } = this._pos(e);
+    // A tap on the "Fit drawing" marker returns to the drawing extents.
+    if (p.locatorPress) {
+      delete p.locatorPress;
+      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) this.zoomExtents();
+      return;
+    }
     if (e.pointerType === 'touch') {
       if (this.aim && this.aim.id === e.pointerId) {
         this._moveAim(sx, sy);
@@ -1076,6 +1126,7 @@ export class Editor {
     this.aim = null;
     for (const p of pts) {
       p.panned = true;
+      delete p.locatorPress;
       p.lx = p.sx;
       p.ly = p.sy;
     }
@@ -1448,13 +1499,14 @@ export class Editor {
   // View ----------------------------------------------------------------------
 
   viewChanged() {
+    this._zoomFeedback();
     this.renderer.invalidate();
     this.ui.viewChanged?.();
     this._updateCursor(this.cursor.sx, this.cursor.sy);
   }
 
   zoomExtents() {
-    const b = this.doc.index.extents((id) => this.drawing.layerVisible(this.drawing.get(id)?.layer));
+    const b = this._extents();
     if (!b) {
       this.camera.fit(-10, -10, 290, 200);
     } else if (b[2] - b[0] <= 0 && b[3] - b[1] <= 0) {
@@ -1464,11 +1516,98 @@ export class Editor {
       const ins = this.ui.viewInsets?.();
       c.cx = b[0] - (ins ? (ins.left - ins.right) / (2 * c.scale) : 0);
       c.cy = b[1] + (ins ? (ins.top - ins.bottom) / (2 * c.scale) : 0);
+      this._pointRef = c.scale;
     } else {
       const pad = Math.max(b[2] - b[0], b[3] - b[1]) * 0.02;
       this.fitView(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, 24);
     }
+    // Pressing Zoom extents always confirms the fit with a "Zoom 100%" readout,
+    // even when the view was already there (or a lone point kept its scale).
+    this._zoomFeedback(true);
     this.viewChanged();
+  }
+
+  /**
+   * Visible drawing extents [minX, minY, maxX, maxY], or null when empty. Cached
+   * per drawing revision (edits and layer changes bump it): the locator and zoom
+   * readout ask for it on every frame of a pinch.
+   */
+  _extents() {
+    const doc = this.doc;
+    if (!doc) return null;
+    const revision = doc.drawing.revision;
+    const cache = this._extCache;
+    if (cache && cache.doc === doc && cache.rev === revision) return cache.box;
+    const box = doc.index.extents((id) => this.drawing.layerVisible(this.drawing.get(id)?.layer));
+    this._extCache = { doc, rev: revision, box };
+    return box;
+  }
+
+  /** The scale `zoomExtents()` would leave for this drawing: the 100% of the zoom readout. */
+  _referenceScale() {
+    const cam = this.camera;
+    if (!(cam.width > 0) || !(cam.height > 0)) return null;
+    const ext = this._extents();
+    const box = fitBoxFor(ext);
+    if (!box) return this._pointRef > 0 ? this._pointRef : null;
+    // An empty drawing fits the raw canvas in zoomExtents(); a drawing keeps clear of the insets.
+    const ins = ext ? this.ui.viewInsets?.() : null;
+    const scale = fitScaleFor(box, cam.width, cam.height, ins || null, 24);
+    return scale > 0 && Number.isFinite(scale) ? scale : null;
+  }
+
+  /** Show the zoom readout whenever the scale changed since the last view update. */
+  _zoomFeedback(force = false) {
+    const scale = this.camera.scale;
+    const last = this._lastScale;
+    this._lastScale = scale;
+    if (!force && (last === undefined || scale === last)) return;
+    const text = formatZoomPercent(zoomPercent(scale, this._referenceScale()));
+    if (text) this._showZoomHud(text);
+  }
+
+  _showZoomHud(text) {
+    this._zoomHud = { text, until: performance.now() + ZOOM_HUD_MS };
+    clearTimeout(this._zoomHudTimer);
+    this._zoomHudTimer = 0;
+    this._scheduleZoomHudTick();
+  }
+
+  /** Repaint the readout when its fade starts, on a few fade steps, and when it is gone. */
+  _scheduleZoomHudTick(now = performance.now()) {
+    if (this._zoomHudTimer || !this._zoomHud) return;
+    const left = this._zoomHud.until - now;
+    if (left <= 0) {
+      this._zoomHud = null;
+      this.drawOverlay();
+      return;
+    }
+    const delay = left > ZOOM_HUD_FADE_MS ? left - ZOOM_HUD_FADE_MS + 16 : Math.min(left + 16, 48);
+    this._zoomHudTimer = setTimeout(() => {
+      this._zoomHudTimer = 0;
+      const hud = this._zoomHud;
+      if (!hud) return;
+      const at = performance.now();
+      if (at >= hud.until) {
+        this._zoomHud = null;
+        this.drawOverlay();
+        return;
+      }
+      this.drawOverlay();
+      this._scheduleZoomHudTick(at);
+    }, Math.max(0, delay));
+  }
+
+  _clearZoomHud() {
+    clearTimeout(this._zoomHudTimer);
+    this._zoomHudTimer = 0;
+    this._zoomHud = null;
+  }
+
+  /** Where the "Fit drawing" marker goes right now, or null while the drawing is big on screen. */
+  _locator() {
+    const ins = this.ui.locatorInsets?.() ?? this.ui.viewInsets?.() ?? null;
+    return locatorFor(this._extents(), this.camera, ins);
   }
 
   /** Fit a box into the view, clear of the docked command line, ViewCube and navigation bar (ui.viewInsets). */
@@ -1515,8 +1654,12 @@ export class Editor {
     const fs = cam.toScreen(c.fx, c.fy);
     const touch = this.lastPointerType === 'touch';
     const cursorPos = c.inside || touch ? (wantsPoint ? { sx: fs.x, sy: fs.y } : { sx: c.sx, sy: c.sy }) : null;
+    // When zooming far out leaves the drawing tinier on screen than a fingertip,
+    // a marker frames where it is and offers a one-tap "Fit drawing" pill.
+    const loc = this._locator();
+    if (loc) loc.hover = !touch && c.inside && inLocator(loc, c.sx, c.sy);
     const state = {
-      cursor: cursorPos,
+      cursor: loc?.hover ? null : cursorPos,
       cursorStyle: wantsPoint ? 'cross' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
       crossSize: wantsPoint ? 40 : 18,
       pickbox: st.pickbox,
@@ -1603,6 +1746,20 @@ export class Editor {
       };
       this.renderer.refresh?.(stamp);
     }
+    if (loc) state.locator = loc;
+    const now = typeof stamp === 'number' ? stamp : performance.now();
+    const hud = this._zoomHud;
+    if (hud && now < hud.until) {
+      const ins = this.ui.viewInsets?.();
+      state.zoomHud = {
+        text: `Zoom ${hud.text}`,
+        sx: ins ? (ins.left + cam.width - ins.right) / 2 : cam.width / 2,
+        sy: (ins ? ins.top : 0) + 26,
+        alpha: Math.min(1, (hud.until - now) / ZOOM_HUD_FADE_MS),
+      };
+    }
+    // A pointer cursor over the locator replaces the drawn crosshair, which stays hidden.
+    this.el.style.cursor = loc?.hover ? 'pointer' : '';
     this.overlay.draw(state);
   }
 
