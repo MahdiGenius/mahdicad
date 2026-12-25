@@ -12,7 +12,12 @@ import { PHONE_TABS, PHONE_MEDIA } from './ui/phone-tools.js';
 import { APP_NAME, REPO_URL } from './brand.js';
 import { Ribbon } from './ui/ribbon.js';
 import { CommandLine } from './ui/commandline.js';
-import { StatusBar } from './ui/statusbar.js';
+import { StatusBar, PHONE_AIDS } from './ui/statusbar.js';
+import { showLayerMenu } from './ui/combos.js';
+import { pushBack, installBack } from './ui/back.js';
+import { watchInstall, offerInstall, installKind } from './ui/install.js';
+import { bindViewportHeight } from './ui/viewport.js';
+import { colorCss } from './core/colors.js';
 import { PropertiesPalette } from './ui/properties.js';
 import { LayerManager } from './ui/layers.js';
 import { BlockLibrary } from './ui/blocks.js';
@@ -71,6 +76,8 @@ export class App {
     this.clipboard = null;
     this._autosaveTimers = new Map();
     this._autosaving = new Set();
+    // Catch the browser's install prompt early, before the first drawing is restored.
+    watchInstall(this);
   }
 
   // Boot ------------------------------------------------------------------------
@@ -123,10 +130,14 @@ export class App {
     this.applyTheme();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
     this.observeSize();
+    // On phones the on-screen keyboard shrinks the visible page (iOS Safari reports it through visualViewport).
+    this._unbindViewport = bindViewportHeight();
     this.bindKeys();
+    installBack();
     this.bindDrop();
     this.bindDock();
     this.renderPhonebar();
+    this.renderCadAids();
     this.applySettings();
 
     // Only one tab restores and records the session; others start fresh.
@@ -298,6 +309,7 @@ export class App {
       this.properties.refresh();
       this.ribbon.refresh();
       this.updateTitle();
+      this.updateLayerChip();
       renderDocTabs(this, this.shell.doctabs);
       this.updateUndo();
       if (tables || this.layers.el.isConnected) this.layers.refresh();
@@ -918,6 +930,8 @@ export class App {
     this.shell?.canvasWrap.classList.toggle('no-cmdline', !s.showCmdLine);
     this.editor?.drawOverlay();
     this.status?.refresh();
+    // Phone drawing strip switches: keep each chip's on/off state in step with the setting.
+    for (const [k, b] of this.aidButtons || []) b.setAttribute('aria-pressed', String(!!s[k]));
     this.ribbon?.refresh();
   }
 
@@ -1113,6 +1127,7 @@ export class App {
     const known = new Set(this.dockPanels.map((p) => p.id));
     this.dockOpen = new Set((Array.isArray(saved.open) ? saved.open : []).filter((id) => known.has(id)));
     this.dockActive = known.has(saved.active) ? saved.active : null;
+    this._dockBack = null;
   }
 
   /** Show a palette; focus: 'tab' keeps focus on its tab, true moves focus into the palette. */
@@ -1123,6 +1138,8 @@ export class App {
     this.dockActive = id;
     s.dock.hidden = false;
     s.workspace.classList.add('dock-open');
+    // On a touch screen the back gesture closes the palette.
+    if (!this._dockBack) this._dockBack = pushBack(() => this.closeDock());
     clear(s.dockTabs);
     const open = this.dockPanels.filter((p) => this.dockOpen.has(p.id));
     for (const [i, p] of open.entries()) {
@@ -1182,6 +1199,9 @@ export class App {
       return;
     }
     const next = [...this.dockOpen].at(-1);
+    // Reopen the next palette with its own back claim (a back press may have consumed the last one).
+    this._dockBack?.();
+    this._dockBack = null;
     if (next) this.showDock(next);
     else {
       s.dock.hidden = true;
@@ -1226,10 +1246,67 @@ export class App {
         ),
       );
     }
+    // While a command runs the rail becomes its quick keys: Enter, Esc, Tab and Undo.
     bar.append(
       h('button.pb-btn.pb-cmd.pb-enter', { type: 'button', onClick: () => this.cmdline.submit() }, icon('check', 20), h('span', 'Enter')),
-      h('button.pb-btn.pb-cmd.pb-cancel', { type: 'button', onClick: () => this.editor.cancel() }, icon('x', 20), h('span', 'Cancel')),
+      h('button.pb-btn.pb-cmd.pb-esc', { type: 'button', 'aria-label': 'Cancel command', onClick: () => this.cmdline.escape() }, icon('x', 20), h('span', 'Esc')),
+      h('button.pb-btn.pb-cmd.pb-tab', { type: 'button', onClick: () => this.cmdline.tab() }, icon('chevron-right', 20), h('span', 'Tab')),
+      h('button.pb-btn.pb-cmd.pb-undo', { type: 'button', onClick: () => this.undo() }, icon('undo', 20), h('span', 'Undo')),
     );
+  }
+
+  /** Drafting aid switches on the phone drawing strip (Grid, Snap, Ortho, Polar, OSnap...). */
+  renderCadAids() {
+    const strip = this.shell?.aids;
+    if (!strip) return;
+    clear(strip);
+    this.aidButtons = new Map();
+    for (const t of PHONE_AIDS) {
+      const chip = h(
+        'button.aid-chip',
+        {
+          type: 'button',
+          'aria-pressed': String(!!this.settings[t.key]),
+          'aria-label': t.label,
+          'data-key': t.key,
+          onClick: () => this.toggleSetting(t.key),
+        },
+        icon(t.icon, 15),
+        h('span.aid-label', t.short || t.label),
+      );
+      this.aidButtons.set(t.key, chip);
+      // Snap spacing, polar increments and object snap modes open from the arrow beside the switch.
+      const more = t.menu
+        ? h(
+            'button.aid-more',
+            { type: 'button', 'aria-label': `${t.label} settings`, 'aria-haspopup': 'menu', onClick: (e) => this.status.menu(t.menu, e.currentTarget) },
+            icon('chevron-down', 12),
+          )
+        : null;
+      strip.append(h('span.aid-group', chip, more));
+    }
+  }
+
+  /** The phone title bar's current layer chip: swatch, layer name, and the layer list on tap. */
+  updateLayerChip() {
+    const chip = this.shell?.layerChip;
+    if (!chip) return;
+    clear(chip);
+    const d = this.doc?.drawing;
+    if (!d) return;
+    const name = d.header.clayer;
+    const l = d.layers.get(name);
+    chip.append(l ? h('span.swatch', { style: { background: colorCss(l.color) } }) : null, h('span.layer-chip-name', name), icon('chevron-down', 12));
+    chip.setAttribute('aria-label', `Layer: ${name}`);
+  }
+
+  layerMenu(anchor) {
+    if (!this.doc) return;
+    showLayerMenu(this, anchor, () => this.updateLayerChip());
+  }
+
+  install() {
+    return offerInstall(this);
   }
 
   toolSheet(tab) {
@@ -1465,6 +1542,7 @@ export class App {
   }
 
   appMenu(anchor) {
+    const install = installKind({ prompt: this.installPrompt });
     const items = [
       { label: 'New', icon: 'file-plus', shortcut: `${MOD}+N`, action: () => this.run('NEW') },
       { label: 'Open...', icon: 'folder-open', shortcut: `${MOD}+O`, action: () => this.run('OPEN') },
@@ -1479,6 +1557,7 @@ export class App {
       { label: 'Drawing units...', icon: 'units', action: () => this.run('UNITS') },
       { label: 'Purge unused...', icon: 'trash', action: () => this.run('PURGE') },
       { label: 'Settings...', icon: 'settings', action: () => this.run('OPTIONS') },
+      ...(install ? [{ label: 'Install app', icon: install === 'ios' ? 'share' : 'download', action: () => this.install() }] : []),
       ...(this.isPhoneShell() ? [{ label: 'AutoCAD interface', icon: 'layout', checked: !!this.cadUi, action: () => this.setCadUi(!this.cadUi) }] : []),
       { separator: true },
       { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.shortcuts() },

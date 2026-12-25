@@ -5,6 +5,7 @@
  */
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { pushBack } from './back.js';
 
 /**
  * openDialog({ title, body, actions: [{ label, primary, danger, value, onClick }], size, onClose })
@@ -17,8 +18,12 @@ export function openDialog({ title, body, actions = [], size = 'md', className, 
     const prev = document.activeElement;
     const titleId = `dlg-${Math.random().toString(36).slice(2)}`;
     const dlg = h('dialog.dialog', { 'aria-labelledby': titleId, 'aria-describedby': describedBy, class: `size-${size}${className ? ' ' + className : ''}` });
+    // On a touch screen the back gesture closes the dialog instead of leaving the app.
+    let release = () => {};
     const close = (value) => {
       if (!dlg.open) return;
+      release();
+      release = () => {};
       dlg.close();
       dlg.remove();
       onClose?.(value);
@@ -97,6 +102,7 @@ export function openDialog({ title, body, actions = [], size = 'md', className, 
     });
     document.body.append(dlg);
     dlg.showModal();
+    release = pushBack(() => close(null));
     const f = initialFocus ? dlg.querySelector(initialFocus) : dlg.querySelector('input, select, textarea, button.primary');
     f?.focus();
     if (f instanceof HTMLInputElement && f.type === 'text') f.select();

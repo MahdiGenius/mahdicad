@@ -7,6 +7,7 @@
  */
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { pushBack } from './back.js';
 
 /** Open menus, outermost first (submenus stack on top of their parent). */
 const stack = [];
@@ -160,10 +161,13 @@ export function showMenu(at, items, opts = {}) {
     window.addEventListener('resize', onBlur);
   });
   if (at instanceof Element && !opts.parentFocus) at.setAttribute('aria-expanded', 'true');
+  let release = () => {};
   const handle = {
     el,
     anchor: at instanceof Element ? at : null,
     close() {
+      release();
+      release = () => {};
       if (at instanceof Element && !opts.parentFocus) at.setAttribute('aria-expanded', 'false');
       document.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('blur', onBlur);
@@ -173,6 +177,8 @@ export function showMenu(at, items, opts = {}) {
     },
   };
   stack.push(handle);
+  // On a touch screen the back gesture closes the top menu instead of leaving the app.
+  release = pushBack(() => handle.close());
   if (opts.focusFirst !== false) requestAnimationFrame(() => (focusables()[0] ?? el).focus({ preventScroll: true }));
   return handle;
 }

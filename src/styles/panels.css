@@ -437,7 +437,10 @@
   min-width: 200px;
   max-width: 360px;
   max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 4px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
@@ -529,6 +532,7 @@
 .layer-list {
   max-height: 340px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .layer-row {

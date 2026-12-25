@@ -61,6 +61,7 @@ export function hatchTab(app, st, onChange) {
       const num = (label, get, onSet, attrs) => {
         const inp = h('input.input.sm', {
           type: 'number',
+          inputmode: 'decimal',
           value: get(),
           'aria-label': label,
           ...attrs,

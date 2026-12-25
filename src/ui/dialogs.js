@@ -22,7 +22,18 @@ import * as storage from '../io/storage.js';
 import { commandList } from '../editor/commands/index.js';
 import { lwLabel } from './combos.js';
 import { roving } from './roving.js';
-import { PHONE_TABS, buildPhoneSheet, phoneTrace, isPhoneLayout } from './phone-tools.js';
+import {
+  PHONE_TABS,
+  buildPhoneSheet,
+  phoneTrace,
+  loadRecentTools,
+  rememberRecentTool,
+  loadPhoneTab,
+  savePhoneTab,
+  phoneCatalog,
+  searchPhoneTools,
+  isPhoneLayout,
+} from './phone-tools.js';
 
 // Small form helpers ---------------------------------------------------------------
 
@@ -1087,20 +1098,83 @@ export async function commandPalette(app) {
  * page is its ribbon tab's panels, and split tools open their options before
  * running. Choosing a tool writes where it lives on the ribbon to the command
  * line ("Circle: 2-Point — Home ▸ Draw ▸ Circle ▸ 2-Point") and starts it.
+ *
+ * For speed on a phone the sheet searches every tab by English tool, command or
+ * option name, keeps the last few tools picked in a Recent row, and remembers
+ * the last tab opened.
  */
 export async function toolSheet(app, tab) {
-  const first = buildPhoneSheet(app, tab.id);
+  const startId = tab?.id || loadPhoneTab() || PHONE_TABS[0].id;
+  const first = buildPhoneSheet(app, startId);
   if (!first) return;
   let picked = null;
   let activeId = first.id;
+  let recent = loadRecentTools();
+  let catalog = null;
+  savePhoneTab(activeId);
+
   const strip = h('div.ts-tabs', { role: 'tablist', 'aria-label': 'AutoCAD ribbon tabs' });
+  const searchInput = h('input.ts-search-input', {
+    type: 'search',
+    placeholder: 'Search tools',
+    'aria-label': 'Search tools',
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
+    enterkeyhint: 'search',
+  });
+  const searchClear = h(
+    'button.icon-btn.sm.ts-search-clear',
+    {
+      type: 'button',
+      'aria-label': 'Clear search',
+      hidden: true,
+      onClick: () => {
+        searchInput.value = '';
+        renderCurrent();
+        content.scrollTop = 0;
+        searchInput.focus();
+      },
+    },
+    icon('x', 14),
+  );
+  const search = h('div.ts-search', icon('search', 16), searchInput, searchClear);
+  const recentBar = h('div.ts-recent', { role: 'group', 'aria-label': 'Recent tools', hidden: true });
   const content = h('div.ts-content');
-  const view = h('div.ts', strip, content);
+  const view = h('div.ts', search, strip, recentBar, content);
 
   const closeSheet = () => document.querySelector('dialog.tool-sheet[open]')?._close?.(null);
-  const finish = (cmd, args, trace) => {
-    picked = { cmd, args, trace };
+  const finish = (tool, remember = true) => {
+    if (remember) recent = rememberRecentTool(tool);
+    picked = tool;
     closeSheet();
+  };
+
+  const runTile = (tabId, tabLabel, panelTitle, tile, variant) => {
+    const label = variant && variant.label !== tile.label ? `${tile.label}: ${variant.label}` : tile.label;
+    finish({
+      cmd: variant ? variant.cmd : tile.cmd,
+      args: variant ? variant.args : tile.args,
+      label,
+      icon: (variant && variant.icon) || tile.icon,
+      trace: phoneTrace(tabLabel, panelTitle, tile.label, variant?.label),
+      tab: tabId,
+    });
+  };
+
+  const selectTab = (id, focusTab = false) => {
+    if (!phoneTabById(id)) return;
+    if (id !== activeId) {
+      activeId = id;
+      savePhoneTab(id);
+    }
+    // Choosing a tab leaves the search and shows that tab's panels.
+    searchInput.value = '';
+    renderTabs();
+    renderCurrent();
+    content.scrollTop = 0;
+    if (focusTab) strip.querySelector(`#tstab-${activeId}`)?.focus({ preventScroll: true });
+    else searchInput.blur?.();
   };
 
   const renderTabs = () => {
@@ -1115,14 +1189,7 @@ export async function toolSheet(app, tab) {
           id: `tstab-${t.id}`,
           'aria-selected': String(selected),
           tabindex: selected ? '0' : '-1',
-          onClick: () => {
-            if (t.id === activeId) return;
-            activeId = t.id;
-            renderTabs();
-            renderPanels();
-            content.scrollTop = 0;
-            strip.querySelector(`#tstab-${activeId}`)?.focus({ preventScroll: true });
-          },
+          onClick: () => selectTab(t.id),
         },
         icon(t.icon, 16),
         h('span', t.label),
@@ -1133,28 +1200,38 @@ export async function toolSheet(app, tab) {
         const i = ids.indexOf(activeId);
         const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length;
         e.preventDefault();
-        activeId = ids[j];
-        renderTabs();
-        renderPanels();
-        content.scrollTop = 0;
-        strip.querySelector(`#tstab-${activeId}`)?.focus({ preventScroll: true });
+        selectTab(ids[j], true);
       });
       strip.append(btn);
     }
   };
 
-  const openOptions = (sheet, panelTitle, tile) => {
+  const renderRecent = () => {
+    clear(recentBar);
+    recentBar.hidden = !recent.length || !!searchInput.value.trim();
+    if (recentBar.hidden) return;
+    recentBar.append(h('span.ts-recent-title', 'Recent'));
+    for (const r of recent) {
+      recentBar.append(
+        h(
+          'button.ts-recent-chip',
+          { type: 'button', title: r.trace, 'aria-label': `Recent tool: ${r.label}`, onClick: () => finish(r) },
+          icon(r.icon, 16),
+          h('span', r.label),
+        ),
+      );
+    }
+  };
+
+  const openOptions = (tabId, tabLabel, panelTitle, tile) => {
     const scroll = content.scrollTop;
-    const path = `${sheet.label} ▸ ${panelTitle} ▸ ${tile.label}`;
+    const path = `${tabLabel} ▸ ${panelTitle} ▸ ${tile.label}`;
     const list = h(
       'div.ts-option-list',
       tile.variants.map((v) =>
         h(
           'button.ts-option',
-          {
-            type: 'button',
-            onClick: () => finish(v.cmd, v.args, phoneTrace(sheet.label, panelTitle, tile.label, v.label)),
-          },
+          { type: 'button', onClick: () => runTile(tabId, tabLabel, panelTitle, tile, v) },
           icon(v.icon, 22),
           h('span.ts-option-label', v.label),
           h('span.ts-option-arrow', icon('chevron-right', 15)),
@@ -1165,11 +1242,11 @@ export async function toolSheet(app, tab) {
       'button.icon-btn.ts-back',
       {
         type: 'button',
-        'aria-label': `Back to ${sheet.label}`,
+        'aria-label': `Back to ${tabLabel}`,
         onClick: () => {
-          renderPanels();
+          renderCurrent();
           content.scrollTop = scroll;
-          content.querySelector(`.tool-tile[data-key="${tile.key}"]`)?.focus({ preventScroll: true });
+          [...content.querySelectorAll('.tool-tile')].find((b) => b.dataset.key === tile.key)?.focus({ preventScroll: true });
         },
       },
       icon('chevron-left', 20),
@@ -1180,81 +1257,130 @@ export async function toolSheet(app, tab) {
     back.focus({ preventScroll: true });
   };
 
-  const renderPanels = () => {
+  const tileButton = (tabId, tabLabel, panelTitle, tile) => {
+    if (tile.kind === 'toggle') {
+      const on = !!app.settings?.[tile.setting];
+      const sub = h('span.tool-tile-sub', on ? 'On' : 'Off');
+      const btn = h(
+        'button.tool-tile.toggle',
+        {
+          type: 'button',
+          'aria-pressed': String(on),
+          onClick: () => {
+            app.toggleSetting(tile.setting);
+            const next = !!app.settings?.[tile.setting];
+            btn.setAttribute('aria-pressed', String(next));
+            sub.textContent = next ? 'On' : 'Off';
+          },
+        },
+        icon(tile.icon, 24),
+        h('span.tool-tile-label', tile.label),
+        sub,
+      );
+      return btn;
+    }
+    if (tile.kind === 'theme') {
+      const btn = h(
+        'button.tool-tile.theme',
+        {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String(app.themePref === tile.value),
+          onClick: () => {
+            app.setTheme(tile.value);
+            for (const b of content.querySelectorAll('.tool-tile.theme')) {
+              b.setAttribute('aria-checked', String(b.dataset.theme === tile.value));
+            }
+          },
+        },
+        icon(tile.icon, 24),
+        h('span.tool-tile-label', tile.label),
+      );
+      btn.dataset.theme = tile.value;
+      return btn;
+    }
+    const variants = tile.variants?.length ? tile.variants : null;
+    const key = `${tabId}/${panelTitle}/${tile.label}`;
+    const btn = h(
+      `button.tool-tile${variants ? '.has-options' : ''}`,
+      {
+        type: 'button',
+        onClick: () => {
+          if (variants) openOptions(tabId, tabLabel, panelTitle, { ...tile, variants, key });
+          else runTile(tabId, tabLabel, panelTitle, tile);
+        },
+      },
+      icon(tile.icon, 24),
+      h('span.tool-tile-label', tile.label),
+      variants ? h('span.tool-tile-sub', `${variants.length} options`, icon('chevron-down', 11)) : null,
+    );
+    btn.dataset.key = key;
+    return btn;
+  };
+
+  const renderCurrent = () => {
     clear(content);
+    const q = searchInput.value.trim();
+    searchClear.hidden = !q;
+    if (q) {
+      clear(recentBar);
+      recentBar.hidden = true;
+      const results = searchPhoneTools(app, q, (catalog ||= phoneCatalog(app)));
+      if (!results.length) {
+        content.append(h('p.ts-empty', `No tools match "${q}". Try a tool or command name, such as LINE or CIRCLE.`));
+        return;
+      }
+      for (const section of results) {
+        const grid = h('div.tool-grid');
+        for (const tile of section.tiles) grid.append(tileButton(section.tabId, section.tabLabel, section.panelTitle, tile));
+        content.append(
+          h('section.ts-panel', { 'aria-label': section.title }, h('h3.ts-panel-title', section.title), grid),
+        );
+      }
+      return;
+    }
+    renderRecent();
     const sheet = buildPhoneSheet(app, activeId);
     if (!sheet) return;
     for (const section of sheet.sections) {
       const grid = h('div.tool-grid');
-      for (const tile of section.tiles) {
-        if (tile.kind === 'toggle') {
-          const sub = h('span.tool-tile-sub', tile.on ? 'On' : 'Off');
-          const btn = h(
-            'button.tool-tile.toggle',
-            {
-              type: 'button',
-              'aria-pressed': String(!!app.settings?.[tile.setting]),
-              onClick: () => {
-                app.toggleSetting(tile.setting);
-                const on = !!app.settings?.[tile.setting];
-                btn.setAttribute('aria-pressed', String(on));
-                sub.textContent = on ? 'On' : 'Off';
-              },
-            },
-            icon(tile.icon, 24),
-            h('span.tool-tile-label', tile.label),
-            sub,
-          );
-          grid.append(btn);
-        } else if (tile.kind === 'theme') {
-          const btn = h(
-            'button.tool-tile.theme',
-            {
-              type: 'button',
-              role: 'radio',
-              'aria-checked': String(app.themePref === tile.value),
-              onClick: () => {
-                app.setTheme(tile.value);
-                for (const b of content.querySelectorAll('.tool-tile.theme')) {
-                  b.setAttribute('aria-checked', String(b.dataset.theme === tile.value));
-                }
-              },
-            },
-            icon(tile.icon, 24),
-            h('span.tool-tile-label', tile.label),
-          );
-          btn.dataset.theme = tile.value;
-          grid.append(btn);
-        } else {
-          const variants = tile.variants?.length ? tile.variants : null;
-          const key = `${section.title}/${tile.label}`;
-          const btn = h(
-            `button.tool-tile${variants ? '.has-options' : ''}`,
-            {
-              type: 'button',
-              onClick: () => {
-                if (variants) openOptions(sheet, section.title, { ...tile, variants, key });
-                else finish(tile.cmd, tile.args, phoneTrace(sheet.label, section.title, tile.label));
-              },
-            },
-            icon(tile.icon, 24),
-            h('span.tool-tile-label', tile.label),
-            variants ? h('span.tool-tile-sub', `${variants.length} options`, icon('chevron-down', 11)) : null,
-          );
-          btn.dataset.key = key;
-          grid.append(btn);
-        }
-      }
+      for (const tile of section.tiles) grid.append(tileButton(sheet.id, sheet.label, section.title, tile));
       content.append(h('section.ts-panel', { 'aria-label': `${section.title} — ${sheet.label}` }, h('h3.ts-panel-title', section.title), grid));
     }
   };
 
+  searchInput.addEventListener('input', () => {
+    renderCurrent();
+    content.scrollTop = 0;
+  });
+  searchInput.addEventListener('keydown', (e) => {
+    // The first Escape clears what is typed; the next one closes the sheet.
+    if (e.key === 'Escape' && searchInput.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      searchInput.value = '';
+      renderCurrent();
+      content.scrollTop = 0;
+    }
+  });
+
   renderTabs();
-  renderPanels();
-  const done = openDialog({ title: 'AutoCAD tools', body: view, size: 'sheet', className: 'sheet tool-sheet' });
+  renderCurrent();
+  const done = openDialog({
+    title: 'AutoCAD tools',
+    body: view,
+    size: 'sheet',
+    className: 'sheet tool-sheet',
+    initialFocus: '.ts-tab[aria-selected="true"]',
+  });
   await done;
   if (picked) {
     app.cmdline?.log(picked.trace, 'muted');
     app.run(picked.cmd, picked.args);
   }
+}
+
+/** True when `id` is one of the rail's ribbon tabs. */
+function phoneTabById(id) {
+  return PHONE_TABS.some((t) => t.id === id);
 }

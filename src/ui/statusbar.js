@@ -10,16 +10,19 @@ import { SNAP_MODES } from '../editor/snap.js';
 import { formatLinear, formatDirection } from '../core/units.js';
 
 export const TOGGLES = [
-  { key: 'grid', label: 'Grid', icon: 'grid', keys: 'F7' },
-  { key: 'snap', label: 'Snap to grid', icon: 'snap', keys: 'F9', menu: 'snap' },
-  { key: 'ortho', label: 'Ortho mode', icon: 'ortho', keys: 'F8' },
-  { key: 'polar', label: 'Polar tracking', icon: 'polar', keys: 'F10', menu: 'polar' },
-  { key: 'osnap', label: 'Object snap', icon: 'osnap', keys: 'F3', menu: 'osnap' },
-  { key: 'otrack', label: 'Object snap tracking', icon: 'otrack', keys: 'F11' },
-  { key: 'dyn', label: 'Dynamic input', icon: 'dyn-input', keys: 'F12' },
-  { key: 'lwDisplay', label: 'Show lineweights', icon: 'lineweight' },
-  { key: 'selPreview', label: 'Selection preview', icon: 'sel-cycle' },
+  { key: 'grid', label: 'Grid', short: 'Grid', icon: 'grid', keys: 'F7' },
+  { key: 'snap', label: 'Snap to grid', short: 'Snap', icon: 'snap', keys: 'F9', menu: 'snap' },
+  { key: 'ortho', label: 'Ortho mode', short: 'Ortho', icon: 'ortho', keys: 'F8' },
+  { key: 'polar', label: 'Polar tracking', short: 'Polar', icon: 'polar', keys: 'F10', menu: 'polar' },
+  { key: 'osnap', label: 'Object snap', short: 'OSnap', icon: 'osnap', keys: 'F3', menu: 'osnap' },
+  { key: 'otrack', label: 'Object snap tracking', short: 'Otrack', icon: 'otrack', keys: 'F11' },
+  { key: 'dyn', label: 'Dynamic input', short: 'Dyn', icon: 'dyn-input', keys: 'F12' },
+  { key: 'lwDisplay', label: 'Show lineweights', short: 'Lwt', icon: 'lineweight' },
+  { key: 'selPreview', label: 'Selection preview', short: 'Sel preview', icon: 'sel-cycle' },
 ];
+
+/** Drafting aids on the phone drawing strip, in status bar order. */
+export const PHONE_AIDS = TOGGLES.filter((t) => t.key !== 'selPreview');
 
 export { formatDirection };
 

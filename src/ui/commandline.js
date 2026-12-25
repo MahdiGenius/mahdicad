@@ -116,8 +116,7 @@ export class CommandLine {
       this.input.value = this.typed[this.typedIndex] ?? '';
     } else if (e.key === 'Tab' && !this.suggestEl.hidden && this.suggestions.length) {
       e.preventDefault();
-      this.suggestIndex = (this.suggestIndex + (e.shiftKey ? -1 : 1) + this.suggestions.length) % this.suggestions.length;
-      this._renderSuggest();
+      this.cycleSuggest(e.shiftKey ? -1 : 1);
     } else if (e.key === 'F2') {
       e.preventDefault();
       this.toggleHistory();
@@ -147,6 +146,28 @@ export class CommandLine {
     this.input.value += ch;
     this._suggest();
     this.app.editor?.drawOverlay();
+  }
+
+  /** Phone Esc key: clear the input and cancel the running command. */
+  escape() {
+    this._hideSuggest();
+    this.input.value = '';
+    this.app.editor?.cancel();
+    this.app.focusCanvas?.();
+  }
+
+  /** Phone Tab key: offer suggestions for what is typed, or move to the next one. */
+  tab() {
+    this.input.focus({ preventScroll: true });
+    if (this.suggestEl.hidden) this._suggest();
+    else this.cycleSuggest(1);
+  }
+
+  /** Move through the open suggestion list. */
+  cycleSuggest(dir = 1) {
+    if (this.suggestEl.hidden || !this.suggestions.length) return;
+    this.suggestIndex = (this.suggestIndex + dir + this.suggestions.length) % this.suggestions.length;
+    this._renderSuggest();
   }
 
   value() {

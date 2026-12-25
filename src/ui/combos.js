@@ -189,7 +189,7 @@ export function buildCombo(app, kind) {
   return { el, refresh };
 }
 
-function showLayerMenu(app, anchor, refresh, focusKey) {
+export function showLayerMenu(app, anchor, refresh, focusKey) {
   const d = app.doc.drawing;
   const hasSel = app.doc.selection.size > 0;
   const rows = [];
@@ -208,6 +208,7 @@ function showLayerMenu(app, anchor, refresh, focusKey) {
           onClick: (e) => {
             e.stopPropagation();
             app.setLayerProp(name, { [prop]: !l[prop] });
+            refresh?.();
             closeMenus();
             // Reopened with focus back on the same toggle.
             showLayerMenu(app, anchor, refresh, e.currentTarget.dataset.key);
@@ -232,6 +233,7 @@ function showLayerMenu(app, anchor, refresh, focusKey) {
               closeMenus();
               if (hasSel) app.applyProperty('layer', name);
               else app.setCurrentLayer(name);
+              refresh?.();
             },
           },
           swatch(colorCss(l.color)),

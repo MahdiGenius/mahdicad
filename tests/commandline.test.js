@@ -93,4 +93,24 @@ describe('command line', () => {
     expect(finished).toBe(2);
     expect(submitted).toEqual(['note']);
   });
+
+  it('offers suggestions and cycles them with the phone Tab key, and cancels with Esc', () => {
+    const { cl } = setup();
+    let cancelled = 0;
+    let focused = 0;
+    cl.app.editor.cancel = () => cancelled++;
+    cl.app.focusCanvas = () => focused++;
+    cl.input.value = 'LI';
+    cl.tab();
+    expect(cl.suggestEl.hidden).toBe(false);
+    expect(cl.suggestions.length).toBeGreaterThan(1);
+    expect(cl.suggestIndex).toBe(0);
+    cl.tab();
+    expect(cl.suggestIndex).toBe(1);
+    cl.escape();
+    expect(cl.input.value).toBe('');
+    expect(cl.suggestEl.hidden).toBe(true);
+    expect(cancelled).toBe(1);
+    expect(focused).toBe(1);
+  });
 });

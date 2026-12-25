@@ -57,6 +57,7 @@
   padding: 14px 18px;
   overflow: auto;
   min-height: 0;
+  overscroll-behavior: contain;
 }
 
 .dialog-text {
@@ -530,6 +531,114 @@
   min-height: 0;
 }
 
+/* Search every AutoCAD tool by English name, across all rail tabs. */
+.ts-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin: 8px 12px 6px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--fg-muted);
+}
+
+.ts-search:focus-within {
+  border-color: var(--focus);
+}
+
+.ts-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--fs-md);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ts-search-input::placeholder {
+  color: var(--fg-faint);
+}
+
+.ts-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.ts-search-clear {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+/* Recent tools row: the last few tools picked, one tap away. */
+.ts-recent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 2px 12px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+
+.ts-recent::-webkit-scrollbar {
+  display: none;
+}
+
+.ts-recent-title {
+  flex: none;
+  padding-right: 2px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+.ts-recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 34px;
+  max-width: 180px;
+  padding: 0 11px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.ts-recent-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-recent-chip .icon {
+  color: var(--accent-text);
+}
+
+.ts-recent-chip:active {
+  background: var(--bg-pressed);
+}
+
+.ts-empty {
+  padding: 28px 10px;
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: var(--fs-md);
+}
+
 .ts-tabs {
   display: flex;
   flex: none;
@@ -537,6 +646,8 @@
   padding: 0 8px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
 }
 
@@ -576,6 +687,7 @@
   padding: 4px 14px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .ts-panel {
@@ -720,4 +832,53 @@
 .radios {
   display: grid;
   gap: 2px;
+}
+
+/* Install help (iPhone and iPad: Share > Add to Home Screen). */
+
+.install-help {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.install-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-md);
+  color: var(--fg);
+}
+
+.install-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Touch: 16 px fields keep iOS Safari from zooming in when a dialog field gets focus. */
+
+@media (pointer: coarse) {
+  .dialog input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+  .dialog select,
+  .dialog textarea,
+  .dock input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+  .dock select,
+  .dock textarea {
+    font-size: 16px;
+  }
 }

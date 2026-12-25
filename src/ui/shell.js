@@ -38,6 +38,8 @@ export function buildShell(app) {
     icon('github', 17),
   );
   const helpBtn = h('button.icon-btn', { type: 'button', 'aria-label': 'Help', 'data-tip': 'Help', 'data-tip-keys': 'F1', onClick: () => app.help() }, icon('help', 17));
+  // Phone quick layer chip: opens the layer list straight from the title bar.
+  const layerChip = h('button.layer-chip.only-phone', { type: 'button', 'aria-label': 'Current layer', 'aria-haspopup': 'menu', onClick: (e) => app.layerMenu(e.currentTarget) });
   const moreBtn = h('button.icon-btn.only-phone', { type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', onClick: (e) => app.appMenu(e.currentTarget) }, icon('more', 18));
 
   const titlebar = h(
@@ -57,7 +59,7 @@ export function buildShell(app) {
       ),
     ),
     title,
-    h('div.tb-right', search, themeBtn, helpBtn, github, moreBtn),
+    h('div.tb-right', search, themeBtn, helpBtn, github, layerChip, moreBtn),
   );
 
   const doctabs = h('div.doctabs', { role: 'tablist', 'aria-label': 'Open drawings' });
@@ -114,7 +116,9 @@ export function buildShell(app) {
     navBtn(app, 'zoom-out', 'Zoom out', () => app.editor.zoomBy(1 / 1.6)),
   );
   const emptyState = h('div.empty-state', { hidden: true });
-  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, viewportControls, viewcube, nav, emptyState);
+  // Drafting aid switches (Grid, Snap, Ortho, Polar, OSnap...) on the phone touch shell, where the status bar is hidden.
+  const aids = h('div.cad-aids', { role: 'toolbar', 'aria-label': 'Drafting aids' });
+  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, viewportControls, aids, viewcube, nav, emptyState);
 
   // Dock with palettes
   const dockTabs = h('div.dock-tabs', { role: 'tablist', 'aria-label': 'Palettes' });
@@ -128,7 +132,7 @@ export function buildShell(app) {
   const phonebar = h('nav.phonebar', { 'aria-label': 'AutoCAD ribbon tabs' });
 
   const root = h('div.app-root', titlebar, h('div.ribbon-slot'), docbar, workspace, h('div.status-slot'), phonebar);
-  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
+  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, aids, layerChip, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
 }
 
 function navBtn(app, ic, label, fn) {

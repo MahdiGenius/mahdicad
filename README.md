@@ -51,7 +51,11 @@ without a licence or an installation.
   IndexedDB recovery copies of open drawings; install it from the browser on
   Android, iPhone/iPad and desktop.
 - **Devices** — desktop layout, touch support (tap to pick, drag to pan, pinch
-  to zoom), light and dark themes.
+  to zoom), light and dark themes. Phones get a touch shell: AutoCAD's ribbon
+  tabs as tool sheets with search and recent tools, drafting aids over the
+  drawing, a quick layer chip, command quick keys and the back gesture to close
+  menus and sheets. "Install app" in the app menu adds it to the home screen
+  (Android install prompt, or Share ▸ Add to Home Screen on iPhone/iPad).
 
 ## Quick start
 

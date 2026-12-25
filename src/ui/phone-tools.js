@@ -128,3 +128,138 @@ export function buildPhoneSheet(app, tabId) {
   }
   return { id: tab.id, label: tab.label, sections };
 }
+
+// Recent tools and the last opened tab, kept on the device ----------------------------------
+
+const RECENT_KEY = 'cad.phone.recent';
+const TAB_KEY = 'cad.phone.tab';
+export const MAX_RECENT_TOOLS = 8;
+
+function cleanRecent(r) {
+  if (!r || typeof r !== 'object' || typeof r.cmd !== 'string' || typeof r.trace !== 'string') return null;
+  return {
+    cmd: r.cmd,
+    args: r.args,
+    label: typeof r.label === 'string' && r.label ? r.label : r.cmd,
+    icon: typeof r.icon === 'string' && r.icon ? r.icon : 'tool',
+    trace: r.trace,
+    tab: typeof r.tab === 'string' ? r.tab : null,
+  };
+}
+
+/** Recently picked phone tools, newest first. Damaged or other-version records are ignored. */
+export function loadRecentTools() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || 'null');
+    if (!Array.isArray(raw)) return [];
+    return raw.map(cleanRecent).filter(Boolean).slice(0, MAX_RECENT_TOOLS);
+  } catch {
+    return [];
+  }
+}
+
+/** The recent list with `tool` first; the same command and arguments keeps one entry. */
+export function withRecentTool(list, tool) {
+  const entry = cleanRecent(tool);
+  if (!entry) return Array.isArray(list) ? list : [];
+  const key = (r) => `${r.cmd}:${JSON.stringify(r.args ?? null)}`;
+  const k = key(entry);
+  return [entry, ...(Array.isArray(list) ? list : []).filter((r) => key(r) !== k)].slice(0, MAX_RECENT_TOOLS);
+}
+
+/** Put a picked tool at the front of the stored recent list and return the new list. */
+export function rememberRecentTool(tool) {
+  const list = withRecentTool(loadRecentTools(), tool);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    /* storage unavailable: recents last for this sheet only */
+  }
+  return list;
+}
+
+/** The rail tab last opened on this device, or null. */
+export function loadPhoneTab() {
+  try {
+    const id = localStorage.getItem(TAB_KEY);
+    return phoneTab(id)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePhoneTab(id) {
+  if (!phoneTab(id)) return;
+  try {
+    localStorage.setItem(TAB_KEY, id);
+  } catch {
+    /* ignore */
+  }
+}
+
+// Sheet search ------------------------------------------------------------------------------
+
+/** Names and aliases each command is known by in the registry. */
+function commandAliases(commands) {
+  const byDef = new Map();
+  if (!commands?.entries) return byDef;
+  for (const [key, def] of commands) {
+    if (!def) continue;
+    if (!byDef.has(def)) byDef.set(def, []);
+    byDef.get(def).push(key);
+  }
+  return byDef;
+}
+
+function commandWords(app, aliases, name) {
+  const def = app.commands?.get?.(name);
+  return [name, def?.name, def?.label, ...(aliases.get(def) || [])].filter((s) => typeof s === 'string' && s);
+}
+
+/**
+ * Every tool on the phone sheets, in rail order, each with its tab, panel and a
+ * lowercase haystack (tool name, command name and aliases, options, tab, panel).
+ */
+export function phoneCatalog(app) {
+  const aliases = commandAliases(app.commands);
+  const items = [];
+  for (const t of PHONE_TABS) {
+    const sheet = buildPhoneSheet(app, t.id);
+    if (!sheet) continue;
+    for (const section of sheet.sections) {
+      for (const tile of section.tiles) {
+        const words = [sheet.label, section.title, tile.label, tile.setting, tile.value];
+        if (tile.cmd) words.push(...commandWords(app, aliases, tile.cmd));
+        for (const v of tile.variants || []) {
+          words.push(v.label);
+          if (v.cmd) words.push(...commandWords(app, aliases, v.cmd));
+        }
+        const haystack = words.filter(Boolean).join(' ').toLowerCase();
+        items.push({ ...tile, tabId: t.id, tabLabel: sheet.label, panelTitle: section.title, haystack });
+      }
+    }
+  }
+  return items;
+}
+
+/**
+ * Search the phone sheets by English tool, command or option name. Every word
+ * typed must appear in the tool's name, command aliases, ribbon tab or panel.
+ * Returns sections [{ title: 'Home ▸ Draw', tabId, tabLabel, panelTitle, tiles }].
+ */
+export function searchPhoneTools(app, query, catalog = phoneCatalog(app)) {
+  const words = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const sections = [];
+  for (const item of catalog) {
+    if (!words.every((w) => item.haystack.includes(w))) continue;
+    const { haystack, tabId, tabLabel, panelTitle, ...tile } = item;
+    let section = sections.find((s) => s.tabId === tabId && s.panelTitle === panelTitle);
+    if (!section) {
+      section = { title: `${tabLabel} ▸ ${panelTitle}`, tabId, tabLabel, panelTitle, tiles: [] };
+      sections.push(section);
+    }
+    section.tiles.push(tile);
+  }
+  return sections;
+}
