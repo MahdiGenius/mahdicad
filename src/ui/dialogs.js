@@ -33,7 +33,9 @@ import {
   phoneCatalog,
   searchPhoneTools,
   isPhoneLayout,
+  tabOverflow,
 } from './phone-tools.js';
+import { supportsHaptics } from './haptics.js';
 
 // Small form helpers ---------------------------------------------------------------
 
@@ -864,13 +866,17 @@ export async function settingsDialog(app) {
   const ucs = check('Show the coordinate system icon', s.showUcs !== false);
   const cmd = check('Show the command line', s.showCmdLine !== false);
   const grip = num(s.gripSize, { min: 3, max: 12, step: 1 });
+  // Vibration is felt through a finger: offer the switch on touch devices whose
+  // browser can vibrate (phones, tablets, touch laptops), not on a desktop PC.
+  const touchInput = isPhoneLayout() || !!window.matchMedia?.('(any-pointer: coarse)')?.matches;
+  const haptics = supportsHaptics() && touchInput ? check('Vibrate on snaps and picks', s.haptics !== false) : null;
   // Only phones have a second layout to choose from; computers always show the AutoCAD chrome.
   const cadUi = isPhoneLayout() ? check('AutoCAD interface (classic ribbon, status bar and ViewCube)', !!app.cadUi) : null;
   const body = h(
     'form',
     { onSubmit: (e) => e.preventDefault() },
     h('fieldset.fs', h('legend', 'Theme'), theme),
-    h('fieldset.fs', h('legend', 'Interaction'), trackpad, selPrev, field('Grip size (px)', grip)),
+    h('fieldset.fs', h('legend', 'Interaction'), trackpad, selPrev, field('Grip size (px)', grip), haptics),
     h('fieldset.fs', h('legend', 'Display'), ucs, cmd),
     cadUi ? h('fieldset.fs', h('legend', 'Interface'), cadUi, h('p.field-hint', "Off shows AutoCAD's ribbon tabs as touch sheets.")) : null,
   );
@@ -883,6 +889,7 @@ export async function settingsDialog(app) {
   app.setSetting('showUcs', v(ucs));
   app.setSetting('showCmdLine', v(cmd));
   app.setSetting('gripSize', Math.max(3, Math.min(12, Number(grip.value) || 5)));
+  if (haptics) app.setSetting('haptics', v(haptics));
   if (cadUi) app.setCadUi(v(cadUi));
 }
 
@@ -1316,6 +1323,32 @@ export async function toolSheet(app, tab) {
   savePhoneTab(activeId);
 
   const strip = h('div.ts-tabs', { role: 'tablist', 'aria-label': 'AutoCAD ribbon tabs' });
+  // On a narrow phone the tab strip scrolls sideways and the last tab (Output) waits
+  // off-screen. Edge fades and an arrow hint show that there are more tabs to the side.
+  const stripHint = h('span.ts-tabs-hint', { 'aria-hidden': 'true' }, icon('chevron-right', 16));
+  const stripWrap = h('div.ts-tabs-wrap', strip, stripHint);
+  const updateTabOverflow = () => {
+    const cs = getComputedStyle(strip);
+    const { canLeft, canRight } = tabOverflow({
+      scrollLeft: strip.scrollLeft,
+      scrollWidth: strip.scrollWidth,
+      clientWidth: strip.clientWidth,
+      padLeft: Number.parseFloat(cs.paddingLeft) || 0,
+      padRight: Number.parseFloat(cs.paddingRight) || 0,
+    });
+    stripWrap.classList.toggle('can-left', canLeft);
+    stripWrap.classList.toggle('can-right', canRight);
+  };
+  const revealActiveTab = () => {
+    const active = strip.querySelector('.ts-tab[aria-selected="true"]');
+    try {
+      active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    } catch {
+      /* older browsers: the strip stays where it is */
+    }
+    updateTabOverflow();
+  };
+  strip.addEventListener('scroll', updateTabOverflow, { passive: true });
   const searchInput = h('input.ts-search-input', {
     type: 'search',
     placeholder: 'Search tools',
@@ -1343,7 +1376,7 @@ export async function toolSheet(app, tab) {
   const search = h('div.ts-search', icon('search', 16), searchInput, searchClear);
   const recentBar = h('div.ts-recent', { role: 'group', 'aria-label': 'Recent tools', hidden: true });
   const content = h('div.ts-content');
-  const view = h('div.ts', search, strip, recentBar, content);
+  const view = h('div.ts', search, stripWrap, recentBar, content);
 
   const closeSheet = () => document.querySelector('dialog.tool-sheet[open]')?._close?.(null);
   const finish = (tool, remember = true) => {
@@ -1406,6 +1439,8 @@ export async function toolSheet(app, tab) {
       });
       strip.append(btn);
     }
+    // Bring the selected tab fully into view (Output starts mostly off-screen on a phone).
+    revealActiveTab();
   };
 
   const renderRecent = () => {
@@ -1572,6 +1607,8 @@ export async function toolSheet(app, tab) {
 
   renderTabs();
   renderCurrent();
+  const onResize = () => updateTabOverflow();
+  window.addEventListener('resize', onResize);
   const done = openDialog({
     title: 'AutoCAD tools',
     body: view,
@@ -1579,7 +1616,10 @@ export async function toolSheet(app, tab) {
     className: 'sheet tool-sheet',
     initialFocus: '.ts-tab[aria-selected="true"]',
   });
+  // The strip only has a width once the dialog is in the page.
+  revealActiveTab();
   await done;
+  window.removeEventListener('resize', onResize);
   if (picked) {
     app.cmdline?.log(picked.trace, 'muted');
     app.run(picked.cmd, picked.args);

@@ -769,11 +769,79 @@
   font-size: var(--fs-md);
 }
 
+/* The tab strip scrolls sideways when the tabs do not fit (Output waits off-screen
+   at 390 px): a fade at the edge and a chevron hint say there is more to the side. */
+.ts-tabs-wrap {
+  position: relative;
+  flex: none;
+}
+
+.ts-tabs-wrap::before,
+.ts-tabs-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  z-index: 1;
+  width: 34px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.ts-tabs-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-panel) 30%, transparent);
+}
+
+.ts-tabs-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-panel) 35%, transparent);
+}
+
+.ts-tabs-wrap.can-left::before,
+.ts-tabs-wrap.can-right::after {
+  opacity: 1;
+}
+
+.ts-tabs-hint {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 1px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 34px;
+  padding-right: 3px;
+  color: var(--accent-text);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(5px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.ts-tabs-wrap.can-right .ts-tabs-hint {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-tabs-wrap::before,
+  .ts-tabs-wrap::after,
+  .ts-tabs-hint {
+    transition: none;
+  }
+}
+
 .ts-tabs {
   display: flex;
   flex: none;
   gap: 1px;
   padding: 0 8px;
+  /* scrollIntoView stops at the padding, so the first and last tabs keep their inset. */
+  scroll-padding: 0 8px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   overscroll-behavior-x: contain;

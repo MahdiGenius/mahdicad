@@ -39,6 +39,19 @@ const TOUCH_TRACK_PX = 14;
  * per touch, so sliding across the canvas never makes the crosshair jump.
  */
 export const TOUCH_AIM = Object.freeze({ offset: 68, radius: 36, zoom: 2 });
+/**
+ * Grips on touch screens: drawn larger (a square of this side shows under a
+ * fingertip, not just under a pointer) and caught within a fingertip-sized
+ * box, so stretching a grip does not need pixel-perfect aim.
+ */
+export const TOUCH_GRIP = Object.freeze({ scale: 1.8, min: 9, hit: 24 });
+
+/** Half-side in screen pixels of a grip square; larger on touch screens. */
+export function gripSizePx(gripSize, touch) {
+  const px = Number.isFinite(gripSize) && gripSize > 0 ? gripSize : DEFAULT_SETTINGS.gripSize;
+  return touch ? Math.max(TOUCH_GRIP.min, Math.round(px * TOUCH_GRIP.scale)) : px;
+}
+
 const ACQUIRE_MS = 450;
 
 export const DEFAULT_SETTINGS = {
@@ -59,6 +72,7 @@ export const DEFAULT_SETTINGS = {
   gripSize: 5,
   crossSize: 5,
   selPreview: true,
+  haptics: true,
 };
 
 export class Editor {
@@ -782,7 +796,15 @@ export class Editor {
     // screen; anywhere else it aims above, clear of the fingertip.
     const above = sy - TOUCH_AIM.offset >= 0;
     this.aim = { id, finger: { sx, sy }, offset: above ? -TOUCH_AIM.offset : TOUCH_AIM.offset, sx, sy };
+    // Each new touch feels the first snap point it catches, even one the last touch used.
+    this._snapBuzzed = null;
     this._moveAim(sx, sy);
+  }
+
+  /** Short vibration on a touch screen for a snap, a pick or a selection window. */
+  _haptic(kind) {
+    if (this.lastPointerType !== 'touch' || this.settings.haptics === false) return;
+    this.ui.haptic?.(kind);
   }
 
   _moveAim(sx, sy) {
@@ -825,6 +847,7 @@ export class Editor {
       if (r.kind === 'entity') {
         const hit = this._pick(this.cursor.x, this.cursor.y, r.opts.filter);
         if (hit) {
+          this._haptic('pick');
           this._resolve({ id: hit.id, ent: this.drawing.get(hit.id), x: this.cursor.x, y: this.cursor.y });
         }
         return;
@@ -856,6 +879,7 @@ export class Editor {
     }
     const hit = this._pick(this.cursor.x, this.cursor.y);
     if (hit) {
+      this._haptic('pick');
       if (shift || this.selMode === 'remove') {
         const s = new Set(this.selection);
         s.delete(hit.id);
@@ -875,6 +899,8 @@ export class Editor {
     const b = this.camera.toWorld(Math.max(w.x1, sx), Math.min(w.y1, sy));
     const crossing = sx < w.x1;
     const ids = this.windowSelect(a.x, a.y, b.x, b.y, crossing);
+    // A window that caught objects answers with its own double pulse.
+    if (ids.length) this._haptic('window');
     if (shift || w.shift || this.selMode === 'remove') {
       const s = new Set(this.selection);
       for (const id of ids) s.delete(id);
@@ -1182,6 +1208,12 @@ export class Editor {
     // A rigid preview: the same objects drawn through a matrix (see Renderer.setPreview).
     if (wantsPoint && r.opts.moved) this.renderer.setPreview(r.opts.moved.entities, r.opts.moved.matrix({ x: fx, y: fy }));
     if (wantsPoint && r.opts.onMove) r.opts.onMove({ x: fx, y: fy });
+    // A finger aiming the crosshair feels each new object snap point it catches.
+    const snapKey = this.aim && this.snap ? `${this.snap.mode}:${this.snap.x.toFixed(6)},${this.snap.y.toFixed(6)}` : null;
+    if (snapKey !== this._snapBuzzed) {
+      this._snapBuzzed = snapKey;
+      if (snapKey) this._haptic('snap');
+    }
     this.ui.coords(fx, fy, r?.opts.base);
     this.drawOverlay();
     void force;
@@ -1342,7 +1374,9 @@ export class Editor {
     // Grips under the cursor.
     this.hoverGrip = -1;
     if (!this.request && !this.window && this.grips?.length) {
-      const g = this._hitPx(this.settings.gripSize + 2);
+      // A fingertip catches a grip from as far as its drawn size plus a margin.
+      const size = this.settings.gripSize;
+      const g = this.lastPointerType === 'touch' ? Math.max(gripSizePx(size, true) + 4, TOUCH_GRIP.hit) : size + 2;
       let best = Infinity;
       for (let i = 0; i < this.grips.length; i++) {
         const s = this.camera.toScreen(this.grips[i].x, this.grips[i].y);
@@ -1392,6 +1426,7 @@ export class Editor {
   _startGripEdit(index, p) {
     const g = this.grips[index];
     if (!g) return;
+    this._haptic('pick');
     // Releasing after a mouse drag places the grip; a click (or a tap) waits for a second one.
     const drag = !!p && p.type !== 'touch';
     if (drag) p.gripDrag = true;
@@ -1489,7 +1524,7 @@ export class Editor {
       }),
       window: this.window ? { ...this.window, crossing: this.window.x2 < this.window.x1 } : null,
       grips: [],
-      gripSize: st.gripSize,
+      gripSize: gripSizePx(st.gripSize, touch),
       rubber: [],
       readouts: [],
       ucs: st.showUcs === false ? null : { sx: 28, sy: cam.height - 28 - (this.ui.ucsLift?.() ?? 0) },

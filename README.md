@@ -67,10 +67,14 @@ without a licence or an installation.
   When a command asks for a point or an object (or a selection window is being
   drawn), a fingertip drives a precision crosshair that floats above the
   finger, with a 2× magnifier showing the drawing, snaps, rubber band and
-  object highlight under it; slide to aim and lift to place. Two fingers pan
-  and pinch at any time, and when no command is waiting one finger still pans
-  the view. "Install app" in the app menu adds it to the home screen (Android
-  install prompt, or Share ▸ Add to Home Screen on iPhone/iPad).
+  object highlight under it; slide to aim and lift to place. On Android phones
+  a short vibration confirms each snap point caught, each pick and each
+  selection window that caught objects (switch it off under Settings ▸
+  Interaction), and grips are drawn larger and caught with a fingertip on touch
+  screens. Two fingers pan and pinch at any time, and when no command is
+  waiting one finger still pans the view. "Install app" in the app menu adds it
+  to the home screen (Android install prompt, or Share ▸ Add to Home Screen on
+  iPhone/iPad).
 
 ## Quick start
 

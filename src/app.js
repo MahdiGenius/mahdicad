@@ -17,6 +17,7 @@ import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
 import { watchInstall, offerInstall, installKind, isStandalone } from './ui/install.js';
 import { bindViewportHeight } from './ui/viewport.js';
+import { haptic } from './ui/haptics.js';
 import { colorCss } from './core/colors.js';
 import { PropertiesPalette } from './ui/properties.js';
 import { LayerManager } from './ui/layers.js';
@@ -223,6 +224,7 @@ export class App {
       editEntity: (id) => this.editEntity(id),
       chooseBlock: () => this.blocks.choose(),
       showHatchPanel: (st, onChange) => this.showHatchTab(st, onChange),
+      haptic: (kind) => haptic(kind),
     };
   }
 

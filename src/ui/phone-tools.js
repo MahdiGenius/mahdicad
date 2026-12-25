@@ -51,6 +51,24 @@ export function isPhoneLayout() {
 }
 
 /**
+ * Which ends of the tool sheet's tab strip are hiding tabs: on a narrow phone
+ * the last tab (Output) waits off-screen. Drives the edge fades and the arrow
+ * hint that says the strip scrolls. Takes { scrollLeft, scrollWidth, clientWidth,
+ * padLeft, padRight } (any element with those numbers, plus its inline paddings):
+ * scrollWidth counts the padding, and a tab scrolled flush against an edge must
+ * not claim that tabs hide under the padding.
+ */
+export function tabOverflow({ scrollLeft = 0, scrollWidth = 0, clientWidth = 0, padLeft = 0, padRight = 0 } = {}) {
+  const padL = Number.isFinite(padLeft) && padLeft > 0 ? padLeft : 0;
+  const padR = Number.isFinite(padRight) && padRight > 0 ? padRight : 0;
+  const rightEdge = scrollWidth - padR;
+  return {
+    canLeft: scrollLeft > padL + 1,
+    canRight: scrollLeft < rightEdge - clientWidth - 1,
+  };
+}
+
+/**
  * Where a tool lives on the AutoCAD ribbon, as written to the command history:
  * "Circle: 2-Point — Home ▸ Draw ▸ Circle ▸ 2-Point". A split tool that runs
  * its first option just names the tile once.
