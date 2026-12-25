@@ -1,9 +1,12 @@
 /**
  * Where drawings live:
- *   device  files on this device (File System Access API where available,
- *           otherwise download and file input)
- *   local   IndexedDB recovery copies of open drawings, so work survives a
- *           reload and the app works offline without an account
+ *   device   files on this device (File System Access API where available,
+ *            otherwise download and file input)
+ *   local    IndexedDB recovery copies of open drawings, so work survives a
+ *            reload and the app works offline without an account
+ *   library  "My drawings": drawings saved in this browser on purpose, each
+ *            kept as its own compressed .cad file so it can be opened, shared
+ *            or exported again
  *
  * Drawings are files, never key-value records.
  */
@@ -99,7 +102,7 @@ export function download(blob, name) {
 // Local recovery (IndexedDB) ----------------------------------------------------
 
 const DB_NAME = 'cad';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const DB_OPEN_MS = 5000;
 let dbPromise = null;
 
@@ -122,6 +125,7 @@ function db() {
       const d = req.result;
       if (!d.objectStoreNames.contains('docs')) d.createObjectStore('docs', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+      if (!d.objectStoreNames.contains('library')) d.createObjectStore('library', { keyPath: 'id' });
     };
     req.onsuccess = () => {
       const d = req.result;
@@ -213,6 +217,47 @@ export const recovery = {
   async getSession() {
     try {
       return await tx('meta', 'readonly', (s) => s.get('session'));
+    } catch {
+      return null;
+    }
+  },
+};
+
+/**
+ * My drawings: drawings the user chose to keep in this browser, each record
+ * { id, name, created, updatedAt, size, data } with data being the compressed
+ * .cad file (a Blob). Kept apart from the recovery copies, which come and go
+ * with the open session.
+ */
+export const library = {
+  /** Store a drawing; resolves false when storage is unavailable or full. */
+  async put(entry) {
+    try {
+      await tx('library', 'readwrite', (s) => s.put(entry));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  async get(id) {
+    try {
+      return await tx('library', 'readonly', (s) => s.get(id));
+    } catch {
+      return null;
+    }
+  },
+  async delete(id) {
+    try {
+      await tx('library', 'readwrite', (s) => s.delete(id));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  /** Every saved drawing, or null when they cannot be read (which is not the same as none). */
+  async all() {
+    try {
+      return (await tx('library', 'readonly', (s) => s.getAll())) || [];
     } catch {
       return null;
     }

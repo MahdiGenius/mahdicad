@@ -994,8 +994,10 @@ button.vp-btn:hover {
 
 .start-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: center;
+  padding: 0 12px;
 }
 
 .fatal {
@@ -1233,6 +1235,111 @@ button.vp-btn:hover {
 .cmd-sug-alias {
   font: var(--fs-xs) var(--font-mono);
   color: var(--fg-faint);
+}
+
+/* Selection action bar ------------------------------------------------------------------
+   Phone touch shell only (see SelectionBar): while objects are selected it sits above the
+   command line with their actions. It stays in normal flow there so the view insets and the
+   coordinate icon rise with it; the desktop, the classic AutoCAD interface and an open
+   command never show it. */
+
+.selbar {
+  display: none;
+  flex-direction: column;
+  background: var(--cmd-bg);
+  border-top: 1px solid var(--border-strong);
+  color: var(--fg);
+}
+
+.selbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 0 12px;
+}
+
+.selbar-count {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent-text);
+  letter-spacing: 0.2px;
+}
+
+.selbar-deselect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--fs-xs);
+  touch-action: manipulation;
+}
+
+.selbar-deselect:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.selbar-deselect:active {
+  background: var(--bg-pressed);
+}
+
+.selbar-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px 4px 4px;
+}
+
+.selbar-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--fg);
+  font-size: 10.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.selbar-btn .icon {
+  flex: none;
+}
+
+.selbar-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selbar-btn:hover {
+  background: var(--bg-hover);
+}
+
+.selbar-btn:active {
+  background: var(--bg-pressed);
+}
+
+.selbar-btn.danger {
+  color: var(--danger);
+}
+
+.canvas-wrap.in-command .selbar {
+  display: none !important;
 }
 
 /* Status bar -------------------------------------------------------------------------- */
@@ -1624,6 +1731,10 @@ body.clean-screen .app-root {
   .aids-btn {
     display: inline-flex;
   }
+  /* Selection actions above the command line, only while objects are selected. */
+  .selbar:not([hidden]) {
+    display: flex;
+  }
   .cmd-line {
     min-height: 44px;
     padding: 3px 6px;
@@ -1867,6 +1978,41 @@ body.clean-screen .app-root {
     max-height: 46vh;
     overflow-y: auto;
   }
+  /* On a phone on its side the selection actions fit beside their count in one row,
+     scrolling sideways on the narrowest screens. */
+  .selbar {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 10px;
+  }
+  .selbar-head {
+    flex: none;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0;
+  }
+  .selbar-deselect {
+    min-height: 34px;
+    padding: 0 6px;
+  }
+  .selbar-actions {
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .selbar-btn {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 4px;
+    min-height: 38px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
   /* A palette over the right of the drawing keeps the command line and navigation clear of it. */
   .workspace.dock-open .cmdline {
     right: var(--dock-w, 0px);
@@ -1930,7 +2076,8 @@ body.clean-screen .app-root {
     height: 36px;
   }
   html.cad-ui .only-phone,
-  html.cad-ui .aids-btn {
+  html.cad-ui .aids-btn,
+  html.cad-ui .selbar {
     display: none !important;
   }
   html.cad-ui .hide-phone {
@@ -2173,8 +2320,9 @@ body.clean-screen .app-root {
 @media (max-height: 180px) and (orientation: landscape) {
   .viewcube,
   .viewnav,
-  .vp-controls {
-    display: none;
+  .vp-controls,
+  .selbar {
+    display: none !important;
   }
   .cmd-line {
     min-height: 32px;

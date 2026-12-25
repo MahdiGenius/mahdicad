@@ -738,8 +738,9 @@ export class Editor {
     const p = this.pointers.get(e.pointerId);
     p.downCursor = { ...this.cursor };
     if (e.pointerType === 'touch') {
-      // Touch acts on lift so the finger can fine-tune the position first.
-      if (!this.request) p.maybePan = true;
+      // Touch acts on lift so the finger can fine-tune the position first;
+      // a drag pans the view instead, also while a command waits for a point.
+      p.maybePan = true;
       return;
     }
     this._press(e, p);
@@ -779,6 +780,11 @@ export class Editor {
     // removes from the selection, also when the click lands on a grip.
     if (this.hoverGrip >= 0 && !shift) {
       this._startGripEdit(this.hoverGrip, p);
+      return;
+    }
+    // A finger tapping empty space drops the selection; a mouse starts a window there.
+    if (!this.window && p?.type === 'touch' && this.selection.size && !shift && this.selMode !== 'remove' && !this._pick(this.cursor.x, this.cursor.y)) {
+      this.clearSelection();
       return;
     }
     this._selectPress(this.cursor.sx, this.cursor.sy, shift, p);
@@ -869,12 +875,17 @@ export class Editor {
       return;
     }
     if (p && p.maybePan && e.pointerType === 'touch') {
-      // One finger drag pans while idle.
+      // One finger drag pans, while idle and during a command (a tap still acts).
       if (Math.hypot(sx - p.sx0, sy - p.sy0) > DRAG_PX * 2 || p.panned) {
         if (!p.panned) {
           p.panned = true;
           p.lx = p.sx0;
           p.ly = p.sy0;
+          // Panning replaces a selection window begun by an earlier tap.
+          if (this.window) {
+            this.window = null;
+            this.drawOverlay();
+          }
         }
         this.camera.panBy(sx - p.lx, sy - p.ly);
         p.lx = sx;
@@ -906,10 +917,10 @@ export class Editor {
     if (!p) return;
     const { sx, sy } = this._pos(e);
     if (e.pointerType === 'touch') {
+      // A drag panned the view; a tap acts here. A selection window needs a second tap.
       if (p.panned) return;
       this._updateCursor(sx, sy);
       this._press(e, p);
-      // A touch window needs a second tap; drags pan instead.
       return;
     }
     if ((p.dragResolve || p.gripDrag) && this.request) {

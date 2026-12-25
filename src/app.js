@@ -248,6 +248,7 @@ export class App {
     else this.zoomExtentsSoon(doc);
     this.editor.attach(doc);
     this.shell.emptyState.hidden = true;
+    this.cmdline?.selbar?.refresh();
     this.refreshAll();
     this.saveSession();
   }
@@ -290,7 +291,10 @@ export class App {
           dropped = true;
         }
       }
-      if (dropped) this.renderer.setSelection(doc.selection);
+      if (dropped) {
+        this.renderer.setSelection(doc.selection);
+        this.cmdline?.selbar?.refresh();
+      }
       this.editor.refreshGrips();
       this.editor.drawOverlay();
       this.scheduleRefresh(change);
@@ -347,6 +351,7 @@ export class App {
   selectionChanged() {
     this.properties.refresh();
     this.ribbon.refresh();
+    this.cmdline?.selbar?.refresh();
   }
 
   viewChanged() {
@@ -358,6 +363,8 @@ export class App {
   commandChanged(def) {
     this.shell.canvasWrap.classList.toggle('in-command', !!def);
     this.shell.phonebar.classList.toggle('in-command', !!def);
+    // The selection actions step aside while a command runs and come back with it.
+    this.cmdline?.selbar?.refresh();
     // A finished command's steps were just grouped (or dropped as no change):
     // only the edited mark, the undo button and the recovery copy can be stale.
     if (!def && this.doc) {
@@ -419,10 +426,12 @@ export class App {
           'div.start-actions',
           h('button.btn.primary', { type: 'button', onClick: () => this.newDrawing() }, icon('file-plus', 16), 'New drawing'),
           h('button.btn', { type: 'button', onClick: () => this.open() }, icon('folder-open', 16), 'Open'),
+          h('button.btn', { type: 'button', onClick: () => this.myDrawingsDialog() }, icon('folder', 16), 'My drawings'),
           h('button.btn', { type: 'button', onClick: () => this.openSample() }, icon('file-text', 16), 'Sample drawing'),
         ),
       ),
     );
+    this.cmdline?.selbar?.refresh();
     this.updateTitle();
   }
 
@@ -485,6 +494,7 @@ export class App {
               kind: doc.file.kind,
               name: doc.file.name,
               handle: doc.file.handle,
+              libraryId: doc.file.libraryId,
               dropped: doc.file.dropped,
             }
           : null,
@@ -614,9 +624,11 @@ export class App {
       toast('Choose a .dwg or .dxf file.', { kind: 'error' });
       return null;
     }
-    const existing = file.path
-      ? this.docs.find((d) => d.file?.path === file.path)
-      : await this.docWithHandle(file.handle);
+    const existing = file.libraryId
+      ? this.docs.find((d) => d.file?.source === 'library' && d.file.libraryId === file.libraryId)
+      : file.path
+        ? this.docs.find((d) => d.file?.path === file.path)
+        : await this.docWithHandle(file.handle);
     if (existing) {
       this.activate(existing);
       return existing;
@@ -703,8 +715,10 @@ export class App {
     if (doc._saving && (await this.afterSaving(doc)) && doc.file && !doc.drawing.modified) {
       return true;
     }
-    // A .cad file from an earlier version is never written: save it as a new DWG (or DXF) file.
-    if (!doc.file || (!doc.file.path && !doc.file.handle) || doc.file.kind === 'native') return this.saveAs(doc);
+    // A drawing kept in My drawings writes back to its entry in this browser; a
+    // .cad file from an earlier version is never written and is saved as a new DWG (or DXF) file.
+    const library = doc.file?.source === 'library';
+    if (!library && (!doc.file || (!doc.file.path && !doc.file.handle) || doc.file.kind === 'native')) return this.saveAs(doc);
     if (doc.file.dropped) {
       const file = doc.file,
         dropped = file.dropped;
@@ -755,6 +769,7 @@ export class App {
   }
 
   async writeFile(doc) {
+    if (doc.file.source === 'library') return this.writeLibrary(doc);
     const kind = doc.file.kind || 'dwg';
     // Edits made while the file is written stay unsaved.
     const rev = doc.drawing.revision;
@@ -768,6 +783,27 @@ export class App {
       return true;
     } catch (err) {
       if (err?.name === 'AbortError') return false;
+      this.fileError('save', err);
+      return false;
+    }
+  }
+
+  /** Write a drawing back to its entry in My drawings. */
+  async writeLibrary(doc) {
+    const rev = doc.drawing.revision;
+    try {
+      const prev = doc.file.libraryId ? await storage.library.get(doc.file.libraryId) : null;
+      const blob = await encodeDrawing(doc.drawing);
+      const now = Date.now();
+      const entry = { id: prev?.id ?? doc.file.libraryId ?? newLibraryId(), name: doc.name, created: prev?.created ?? now, updatedAt: now, size: blob.size, data: blob };
+      if (!(await storage.library.put(entry))) throw new Error('This browser could not store the drawing (storage is unavailable or full).');
+      doc.file = { source: 'library', libraryId: entry.id, kind: 'native', name: `${entry.name}${kindExt('native')}`, path: null };
+      doc.drawing.markSaved(rev);
+      this.refreshAll();
+      this.autosave(doc);
+      toast(`Saved in My drawings: ${entry.name}`, { kind: 'success' });
+      return true;
+    } catch (err) {
       this.fileError('save', err);
       return false;
     }
@@ -906,6 +942,156 @@ export class App {
     });
   }
 
+  // My drawings (library) -----------------------------------------------------------
+
+  /** Every drawing kept in this browser's library, newest first, or null when storage cannot be read. */
+  async myDrawings() {
+    if (!storage.library) return null;
+    const all = await storage.library.all();
+    if (!all) return null;
+    return all.filter((e) => e && e.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  /** The bytes of a library entry as a Blob (each entry keeps the compressed .cad file of the drawing). */
+  libraryBlob(entry) {
+    const data = entry.data;
+    return data instanceof Blob ? data : new Blob([data], { type: 'application/octet-stream' });
+  }
+
+  /**
+   * Save a drawing into My drawings, as a new entry or over the entry whose id
+   * is given. The open drawing then belongs to that entry, so Save writes back to it.
+   */
+  async saveToLibrary(doc, name, { id = null } = {}) {
+    if (!doc) return null;
+    const rev = doc.drawing.revision;
+    try {
+      const prev = id ? await storage.library.get(id) : null;
+      const blob = await encodeDrawing(doc.drawing);
+      const now = Date.now();
+      const entry = { id: prev?.id ?? id ?? newLibraryId(), name, created: prev?.created ?? now, updatedAt: now, size: blob.size, data: blob };
+      if (!(await storage.library.put(entry))) throw new Error('This browser could not store the drawing (storage is unavailable or full).');
+      doc.file = { source: 'library', libraryId: entry.id, kind: 'native', name: `${entry.name}${kindExt('native')}`, path: null };
+      doc.name = entry.name;
+      doc.drawing.markSaved(rev);
+      this.refreshAll();
+      this.autosave(doc);
+      this.saveSession();
+      toast(`Saved in My drawings: ${entry.name}`, { kind: 'success' });
+      return entry;
+    } catch (err) {
+      console.error(err);
+      toast(`Could not save to My drawings. ${storage.errorText(err) || 'Please try again.'}`, { kind: 'error', timeout: 7000 });
+      return null;
+    }
+  }
+
+  /** Open a library entry as a drawing, bringing forward the tab that already has it open. */
+  async openLibraryEntry(entry) {
+    if (!entry?.id) return null;
+    const open = this.docs.find((d) => d.file?.source === 'library' && d.file.libraryId === entry.id);
+    if (open) {
+      this.activate(open);
+      return open;
+    }
+    let buffer;
+    try {
+      const data = entry.data;
+      buffer = data instanceof Blob ? await data.arrayBuffer() : data;
+    } catch (err) {
+      this.fileError('open', err);
+      return null;
+    }
+    const name = `${entry.name}${kindExt('native')}`;
+    return this.openBuffer(buffer, name, { source: 'library', libraryId: entry.id, kind: 'native', name, path: null });
+  }
+
+  /** Rename a library entry and any open drawing that belongs to it. */
+  async renameLibraryEntry(id, name) {
+    const entry = await storage.library.get(id);
+    if (!entry) return null;
+    const next = { ...entry, name };
+    if (!(await storage.library.put(next))) return null;
+    for (const d of this.docs || []) {
+      if (d.file?.source === 'library' && d.file.libraryId === id) {
+        d.file = { ...d.file, name: `${name}${kindExt('native')}` };
+        d.name = name;
+      }
+    }
+    if (this.shell) {
+      this.updateTitle();
+      renderDocTabs(this, this.shell.doctabs);
+    }
+    this.saveSession();
+    return next;
+  }
+
+  /** Delete a library entry. A drawing open from it stays open; Save then asks for a file. */
+  async deleteLibraryEntry(id) {
+    if (!(await storage.library.delete(id))) return false;
+    let changed = false;
+    for (const d of this.docs || []) {
+      if (d.file?.source === 'library' && d.file.libraryId === id) {
+        d.file = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (this.shell) {
+        this.updateTitle();
+        renderDocTabs(this, this.shell.doctabs);
+      }
+      this.saveSession();
+    }
+    return true;
+  }
+
+  /**
+   * Share a library drawing as its .cad file. Uses the phone's share sheet
+   * (Web Share with files) where there is one, otherwise saves a copy to the
+   * device. Resolves { method: 'share' | 'device' | 'download', name? } or null
+   * when the user cancelled.
+   */
+  async shareLibraryEntry(entry) {
+    const fileName = `${entry.name}${kindExt('native')}`;
+    const blob = this.libraryBlob(entry);
+    let file = null;
+    try {
+      file = new File([blob], fileName, { type: 'application/octet-stream' });
+    } catch {
+      /* no File constructor: the drawing is saved or downloaded instead */
+    }
+    let canShareFiles = false;
+    if (file && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        canShareFiles = typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] });
+      } catch {
+        canShareFiles = false;
+      }
+    }
+    if (canShareFiles) {
+      try {
+        await navigator.share({ files: [file], title: entry.name });
+        return { method: 'share' };
+      } catch (err) {
+        // A cancelled share sheet is not a failure; anything else falls back to a saved copy.
+        if (err?.name === 'AbortError') return null;
+      }
+    }
+    const r = await storage.deviceSave(blob, fileName, null);
+    return r ? { method: r.downloaded ? 'download' : 'device', name: r.name || fileName } : null;
+  }
+
+  /** Save a copy of a library drawing to the device (file picker where available, otherwise a download). */
+  async exportLibraryEntry(entry) {
+    const r = await storage.deviceSave(this.libraryBlob(entry), `${entry.name}${kindExt('native')}`, null);
+    return r || null;
+  }
+
+  myDrawingsDialog() {
+    return dialogs.libraryDialog(this);
+  }
+
   // Settings ---------------------------------------------------------------------------
 
   setSetting(key, value) {
@@ -931,6 +1117,7 @@ export class App {
     this.status?.refresh();
     // Phone drafting aids panel: keep each switch and the command line button's active dot in step with the settings.
     this.cmdline?.aids?.refresh();
+    this.cmdline?.selbar?.refresh();
     this.ribbon?.refresh();
   }
 
@@ -1047,13 +1234,23 @@ export class App {
     /* the ResizeObserver handles size changes */
   }
 
+  /**
+   * Top of the visible command line area: the phone selection bar when it
+   * shows above the input line (hidden copies have no box), otherwise the
+   * input line itself.
+   */
+  cmdlineTop(line) {
+    const bar = this.cmdline?.selbar?.el?.getBoundingClientRect();
+    return bar?.height ? Math.min(line.top, bar.top) : line.top;
+  }
+
   /** Canvas edges covered by the docked command line, ViewCube and navigation bar, in px. */
   viewInsets() {
     const wrap = this.shell.canvasWrap.getBoundingClientRect();
     const ins = { top: 0, right: 0, bottom: 0, left: 0 };
     if (!wrap.width) return ins;
     const line = this.cmdline.line.getBoundingClientRect();
-    if (line.height) ins.bottom = Math.max(0, wrap.bottom - line.top);
+    if (line.height) ins.bottom = Math.max(0, wrap.bottom - this.cmdlineTop(line));
     const nav = this.shell.nav.getBoundingClientRect();
     const cube = this.shell.canvasWrap.querySelector('.viewcube')?.getBoundingClientRect();
     let right = nav.width ? nav.left : Infinity;
@@ -1068,7 +1265,7 @@ export class App {
     const line = this.cmdline.line.getBoundingClientRect();
     // The icon and its X label take about 80 px from the canvas's left edge.
     if (!line.height || line.left - wrap.left > 80) return 0;
-    return Math.max(0, wrap.bottom - line.top + 8);
+    return Math.max(0, wrap.bottom - this.cmdlineTop(line) + 8);
   }
 
   focusCanvas() {
@@ -1516,6 +1713,7 @@ export class App {
       { label: 'Open sample drawing', icon: 'file-text', action: () => this.openSample() },
       { label: 'Save', icon: 'save', shortcut: `${MOD}+S`, action: () => this.run('SAVE') },
       { label: 'Save as...', icon: 'save-all', shortcut: `${MOD}+Shift+S`, action: () => this.run('SAVEAS') },
+      { label: 'My drawings...', icon: 'folder', action: () => this.run('MYDRAWINGS') },
       { separator: true },
       { label: 'Import DXF or DWG...', icon: 'upload', action: () => this.run('IMPORT') },
       { label: 'Export...', icon: 'download', action: () => this.run('EXPORT') },
@@ -1699,6 +1897,10 @@ export class App {
 }
 
 // Helpers ---------------------------------------------------------------------------------
+
+function newLibraryId() {
+  return `lib-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function loadJSON(key, def) {
   try {

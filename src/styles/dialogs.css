@@ -208,6 +208,133 @@
   color: var(--fg-muted);
 }
 
+/* My drawings (library) */
+
+.dialog.library-dlg.sheet {
+  max-height: min(88dvh, 680px);
+}
+
+.lib-head {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-bottom: 10px;
+}
+
+.lib-save {
+  min-height: 38px;
+}
+
+.lib-hint {
+  color: var(--fg-muted);
+  font-size: var(--fs-sm);
+}
+
+.lib-list {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  max-height: min(52dvh, 400px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lib-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-chrome);
+}
+
+.lib-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.lib-open:hover {
+  background: var(--bg-hover);
+}
+
+.lib-open > .icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.lib-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.lib-text .file-name {
+  font-weight: 500;
+}
+
+.lib-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.lib-act {
+  color: var(--fg-muted);
+}
+
+.lib-act:hover {
+  color: var(--fg);
+}
+
+.lib-act.danger:hover {
+  color: var(--danger);
+}
+
+.lib-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 22px 14px;
+  color: var(--fg-muted);
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+
+.lib-empty > .icon {
+  color: var(--fg-faint);
+}
+
+@media (max-width: 599px) {
+  .lib-save {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (pointer: coarse) {
+  .lib-save {
+    min-height: 44px;
+  }
+  .lib-open {
+    min-height: 48px;
+  }
+  .lib-act {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 /* Plot dialog */
 
 .plot-cols {

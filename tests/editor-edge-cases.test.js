@@ -484,6 +484,112 @@ describe('Pan tool on touch screens', () => {
   });
 });
 
+const touchAt = (type, id, sx, sy) => {
+  const e = new MouseEvent(type, { clientX: sx, clientY: sy, button: 0, bubbles: true });
+  Object.defineProperties(e, { pointerId: { value: id }, pointerType: { value: 'touch' } });
+  t.ed.el.dispatchEvent(e);
+};
+const tapAt = (sx, sy, id = 1) => {
+  touchAt('pointerdown', id, sx, sy);
+  touchAt('pointerup', id, sx, sy);
+};
+
+describe('One-finger drag during commands', () => {
+  it('pans on a drag while LINE waits for a point, and a tap still places the point', async () => {
+    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    await t.type('LINE', '0,0');
+    expect(t.ed.request.kind).toBe('point');
+    // Drag 40 px right and 20 px down from empty space: the view pans, no point is placed.
+    touchAt('pointerdown', 1, 300, 300);
+    touchAt('pointermove', 1, 340, 320);
+    touchAt('pointerup', 1, 340, 320);
+    expect(t.ed.camera.state.cx).toBeCloseTo(-10);
+    expect(t.ed.camera.state.cy).toBeCloseTo(5);
+    expect(t.ed.busy).toBe(true);
+    expect(t.ed.request.kind).toBe('point');
+    expect(t.ed.lastPoint).toEqual({ x: 0, y: 0 });
+    // A tap places the next point where the finger lands, in the panned view.
+    await flush();
+    const s = t.ed.camera.toScreen(10, 0);
+    tapAt(s.x, s.y);
+    await flush();
+    expect(t.ed.busy).toBe(true);
+    expect(t.ed.request.kind).toBe('point');
+    expect(t.ed.lastPoint.x).toBeCloseTo(10);
+    expect(t.ed.lastPoint.y).toBeCloseTo(0);
+    await t.type('10,5', '');
+    // The original line, the segment just drawn with the tap and the one from the keyboard.
+    expect(t.all('line')).toHaveLength(3);
+  });
+
+  it('pans on a drag while a command asks for objects, and a tap still selects', async () => {
+    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    await t.type('ERASE');
+    expect(t.ed.request.kind).toBe('select');
+    touchAt('pointerdown', 1, 300, 300);
+    touchAt('pointermove', 1, 320, 300);
+    touchAt('pointerup', 1, 320, 300);
+    expect(t.ed.camera.state.cx).toBeCloseTo(-5);
+    expect(t.ed.window).toBeNull();
+    expect(t.ed.request.kind).toBe('select');
+    // A tap on the line picks it and Enter erases it.
+    const s = t.ed.camera.toScreen(5, 0);
+    tapAt(s.x, s.y);
+    await flush();
+    expect(t.ed.selection.size).toBe(1);
+    await t.type('');
+    expect(t.ed.busy).toBe(false);
+    expect(t.all('line')).toHaveLength(0);
+  });
+});
+
+describe('Selection on touch screens', () => {
+  it('keeps the selection on a drag, which pans, and drops it on a tap on empty space', () => {
+    const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    t.ed.setSelection([a.id]);
+    touchAt('pointerdown', 1, 300, 300);
+    touchAt('pointermove', 1, 350, 300);
+    touchAt('pointerup', 1, 350, 300);
+    expect(t.ed.camera.state.cx).toBeCloseTo(-12.5);
+    expect([...t.ed.selection]).toEqual([a.id]);
+    tapAt(300, 300, 2);
+    expect(t.ed.selection.size).toBe(0);
+  });
+
+  it('keeps the selected objects when a tap lands on an object', () => {
+    const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    add({ type: 'line', x1: 0, y1: 20, x2: 10, y2: 20 });
+    t.ed.setSelection([a.id]);
+    const s = t.ed.camera.toScreen(5, 20);
+    tapAt(s.x, s.y);
+    expect(t.ed.selection.size).toBe(2);
+    expect(t.ed.selection.has(a.id)).toBe(true);
+  });
+
+  it('still selects with a window made by two taps, and a drag drops a window begun by a tap', () => {
+    const a = add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    let s = t.ed.camera.toScreen(-5, 5);
+    tapAt(s.x, s.y);
+    expect(t.ed.window).toBeTruthy();
+    s = t.ed.camera.toScreen(15, -5);
+    tapAt(s.x, s.y, 2);
+    expect(t.ed.window).toBeNull();
+    expect([...t.ed.selection]).toEqual([a.id]);
+    // A window begun by a tap is dropped when the next touch drags to pan.
+    t.ed.clearSelection();
+    t.ed.camera.state = { cx: 0, cy: 0, scale: 4 };
+    s = t.ed.camera.toScreen(-5, 5);
+    tapAt(s.x, s.y, 3);
+    expect(t.ed.window).toBeTruthy();
+    touchAt('pointerdown', 4, 300, 300);
+    touchAt('pointermove', 4, 340, 300);
+    touchAt('pointerup', 4, 340, 300);
+    expect(t.ed.window).toBeNull();
+    expect(t.ed.camera.state.cx).toBeCloseTo(-10);
+    expect(t.ed.selection.size).toBe(0);
+  });
+});
+
 describe('Shift+click', () => {
   it('deselects an object clicked on one of its grips instead of dragging the grip', async () => {
     add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });

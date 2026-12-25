@@ -47,6 +47,10 @@ without a licence or an installation.
   rotation, properties palette.
 - **Files** — open DWG (R13–R2018) and DXF; save as DWG or DXF; export PDF,
   PNG and SVG; plot to PDF or PNG on standard paper sizes, fit or to scale.
+- **My drawings** — a library kept in the browser (IndexedDB, no account):
+  save the open drawing, open it again on any visit, rename it, share it to
+  another app through the phone share sheet, export it as a `.cad` file or
+  delete it. Save writes back into the library entry the drawing came from.
 - **Offline and installable** — an offline app shell (service worker) plus
   IndexedDB recovery copies of open drawings; install it from the browser on
   Android, iPhone/iPad and desktop.
@@ -54,8 +58,11 @@ without a licence or an installation.
   to zoom), light and dark themes. Phones get a touch shell: AutoCAD's ribbon
   tabs as tool sheets with search and recent tools, drafting aids over the
   drawing, a quick layer chip, command quick keys and the back gesture to close
-  menus and sheets. "Install app" in the app menu adds it to the home screen
-  (Android install prompt, or Share ▸ Add to Home Screen on iPhone/iPad).
+  menus and sheets. Selecting objects shows an action bar (Move, Copy, Rotate,
+  Scale, Delete, Properties, Deselect); a tap on empty space deselects, and one
+  finger drags the view even while a command waits for a point. "Install app"
+  in the app menu adds it to the home screen (Android install prompt, or
+  Share ▸ Add to Home Screen on iPhone/iPad).
 
 ## Quick start
 

@@ -16,24 +16,28 @@ function wire() {
     b = d.add({ ...base, type: 'line', layer: '0', x1: 0, y1: 1, x2: 1, y2: 1 }).id;
   });
   const doc = { drawing: d, selection: new Set([a, b]), index: { applyChange() {} } };
+  let selbarRefreshed = 0;
   const fake = {
     doc,
     renderer: { applyChange() {}, setSelection() {} },
     editor: { refreshGrips() {}, drawOverlay() {} },
+    cmdline: { selbar: { refresh: () => selbarRefreshed++ } },
     scheduleRefresh() {},
     scheduleAutosave() {},
   };
   d.on((change) => App.prototype.onChange.call(fake, doc, change));
-  return { d, doc, a, b };
+  return { d, doc, a, b, selbarRefreshes: () => selbarRefreshed };
 }
 
 describe('selection after edits', () => {
   for (const [what, patch] of [['locked', { locked: true }], ['frozen', { frozen: true }], ['turned off', { on: false }]]) {
     it(`drops objects whose layer is ${what}`, () => {
-      const { d, doc, a, b } = wire();
+      const { d, doc, a, b, selbarRefreshes } = wire();
       d.transaction('layer', () => d.setTable('layers', 'A', { ...d.layers.get('A'), ...patch }));
       expect([...doc.selection]).toEqual([b]);
       expect(doc.selection.has(a)).toBe(false);
+      // The phone selection actions follow the objects still selected.
+      expect(selbarRefreshes()).toBe(1);
     });
   }
   it('drops objects moved to a locked layer and deleted objects', () => {

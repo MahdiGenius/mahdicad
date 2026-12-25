@@ -5,7 +5,7 @@
  */
 import { h, clear, MOD } from './dom.js';
 import { icon } from './icons.js';
-import { openDialog, toast } from './dialog.js';
+import { openDialog, toast, promptDialog, confirmDialog } from './dialog.js';
 import { PALETTE, colorLabel, colorCss, rgbToHex } from '../core/colors.js';
 import { COLOR_BYLAYER, COLOR_BYBLOCK, UNITS, freeTableName, tableKey } from '../core/schema.js';
 import { STANDARD_LINETYPES } from '../core/linetypes.js';
@@ -120,6 +120,208 @@ export async function saveAsDialog(app, doc) {
     ],
   });
   return r || null;
+}
+
+// My drawings (library) ------------------------------------------------------------------
+
+const LIB_DRAWING_FILE = /\.(cad|dxf|dwg)$/i;
+
+/** A drawing name as My drawings keeps it: trimmed, without a drawing file extension. */
+function cleanDrawingName(v) {
+  return String(v ?? '')
+    .trim()
+    .replace(LIB_DRAWING_FILE, '');
+}
+
+/** Error message for a drawing name in My drawings, or null when it can be used. */
+function libraryNameError(v) {
+  const name = cleanDrawingName(v);
+  if (!name) return 'Enter a name for the drawing.';
+  if (/[\\/:*?"<>|]/.test(name)) return 'A name cannot contain \\ / : * ? " < > or |.';
+  if (name.length > 80) return 'Use a name of 80 characters or fewer.';
+  return null;
+}
+
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatLibraryDate(t) {
+  if (!t) return '';
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return d.toLocaleString();
+  }
+}
+
+/**
+ * My drawings: the drawings kept in this browser (IndexedDB, no account).
+ * Saving, opening, renaming, sharing, exporting and deleting all happen here;
+ * the drawing stays open behind the dialog and opens (closing the dialog) on a tap.
+ */
+export function libraryDialog(app) {
+  let entries = null;
+  let loaded = false;
+  const list = h('div.lib-list', { role: 'list', 'aria-label': 'Drawings in My drawings' });
+  // The dialog openDialog() built around this list; its _close is how a dialog closes itself on a choice.
+  const close = () => list.closest('dialog')?._close?.(null);
+
+  const actBtn = (iconName, label, onClick, extra = '') =>
+    h(
+      `button.icon-btn.lib-act${extra ? '.' + extra : ''}`,
+      { type: 'button', 'aria-label': label, title: label, onClick },
+      icon(iconName, 16),
+    );
+
+  const openEntry = async (e) => {
+    try {
+      if (await app.openLibraryEntry(e)) close();
+    } catch (err) {
+      toast(`Could not open "${e.name}". ${storage.errorText(err) || 'Please try again.'}`, { kind: 'error', timeout: 7000 });
+    }
+  };
+
+  const shareEntry = async (e) => {
+    try {
+      const r = await app.shareLibraryEntry(e);
+      if (!r) return;
+      if (r.method === 'share') toast(`Shared ${e.name}`, { kind: 'success' });
+      else if (r.method === 'download') toast(`Downloaded ${e.name}.cad. Send it with any app.`, { kind: 'success' });
+      else toast(`Saved ${r.name}`, { kind: 'success' });
+    } catch (err) {
+      toast(`Could not share "${e.name}". ${storage.errorText(err) || 'Please try again.'}`, { kind: 'error', timeout: 7000 });
+    }
+  };
+
+  const exportEntry = async (e) => {
+    try {
+      const r = await app.exportLibraryEntry(e);
+      if (!r) return;
+      toast(r.downloaded ? `Downloaded ${e.name}.cad. Find it in your downloads folder.` : `Saved ${r.name}`, { kind: 'success' });
+    } catch (err) {
+      toast(`Could not export "${e.name}". ${storage.errorText(err) || 'Please try again.'}`, { kind: 'error', timeout: 7000 });
+    }
+  };
+
+  const saveCurrent = async () => {
+    const doc = app.doc;
+    if (!doc) return;
+    const raw = await promptDialog('Save in My drawings', 'Drawing name', doc.name, { okLabel: 'Save', validate: libraryNameError });
+    if (raw == null) return;
+    const name = cleanDrawingName(raw);
+    const current = doc.file?.source === 'library' ? doc.file.libraryId : null;
+    const clash = entries?.find((e) => e.name.toLowerCase() === name.toLowerCase());
+    let id = current;
+    if (clash && clash.id !== current) {
+      const replace = await confirmDialog('Replace drawing?', `"${clash.name}" is already in My drawings. Replace it with this drawing?`, { confirm: 'Replace', danger: true });
+      if (!replace) return;
+      id = clash.id;
+    }
+    if (await app.saveToLibrary(doc, name, { id })) await load();
+  };
+
+  const renameEntry = async (e) => {
+    const raw = await promptDialog('Rename drawing', 'Drawing name', e.name, { okLabel: 'Rename', validate: libraryNameError });
+    if (raw == null) return;
+    const name = cleanDrawingName(raw);
+    if (name === e.name) return;
+    if (!(await app.renameLibraryEntry(e.id, name))) {
+      toast(`Could not rename "${e.name}".`, { kind: 'error' });
+      return;
+    }
+    await load();
+  };
+
+  const deleteEntry = async (e) => {
+    const yes = await confirmDialog('Delete drawing?', `Delete "${e.name}" from My drawings? This cannot be undone.`, { confirm: 'Delete', danger: true });
+    if (!yes) return;
+    if (!(await app.deleteLibraryEntry(e.id))) {
+      toast(`Could not delete "${e.name}".`, { kind: 'error' });
+      return;
+    }
+    await load();
+  };
+
+  const render = () => {
+    clear(list);
+    list.setAttribute('aria-busy', String(!loaded));
+    if (!loaded) {
+      list.append(h('p.lib-empty', 'Loading...'));
+      return;
+    }
+    if (entries === null) {
+      list.append(h('p.lib-empty', 'My drawings cannot be read in this browser (storage is unavailable).'));
+      return;
+    }
+    if (!entries.length) {
+      list.append(
+        h(
+          'div.lib-empty',
+          icon('folder', 28),
+          h(
+            'p',
+            app.doc
+              ? 'No drawings in My drawings yet. Save this drawing to keep it in this browser, open it later, or share it from here.'
+              : 'No drawings in My drawings yet. Open or create a drawing, then save it here to find it again on this device.',
+          ),
+        ),
+      );
+      return;
+    }
+    for (const e of entries) {
+      const meta = [formatLibraryDate(e.updatedAt), formatBytes(e.size ?? e.data?.size)].filter(Boolean).join(' · ');
+      const open = h(
+        'button.lib-open',
+        { type: 'button', 'aria-label': `Open ${e.name}`, onClick: () => openEntry(e) },
+        icon('file-text', 18),
+        h('span.lib-text', h('span.file-name', e.name), meta ? h('span.file-meta', meta) : null),
+      );
+      const acts = h(
+        'div.lib-acts',
+        actBtn('share', `Share ${e.name}`, () => shareEntry(e)),
+        actBtn('download', `Export ${e.name} to a file`, () => exportEntry(e)),
+        actBtn('type', `Rename ${e.name}`, () => renameEntry(e)),
+        actBtn('trash', `Delete ${e.name}`, () => deleteEntry(e), 'danger'),
+      );
+      list.append(h('div.lib-item', { role: 'listitem' }, open, acts));
+    }
+  };
+
+  async function load() {
+    let listResult = null;
+    try {
+      listResult = await app.myDrawings();
+    } catch {
+      listResult = null;
+    }
+    entries = Array.isArray(listResult) ? listResult : null;
+    loaded = true;
+    render();
+  }
+
+  const head = h(
+    'div.lib-head',
+    app.doc ? h('button.btn.primary.lib-save', { type: 'button', onClick: saveCurrent }, icon('save', 16), 'Save current drawing') : null,
+    h('p.lib-hint', 'Saved in this browser, without an account. Open a drawing to edit it, share it to another app, or export it as a file.'),
+  );
+  const body = h('div.lib', head, list);
+  const sheet = !!app.isPhoneShell?.();
+  const done = openDialog({
+    title: 'My drawings',
+    body,
+    size: sheet ? 'sheet' : 'md',
+    className: `library-dlg${sheet ? ' sheet' : ''}`,
+    actions: [{ label: 'Close', primary: true }],
+  });
+  render();
+  load();
+  return done;
 }
 
 // Display lists for output -------------------------------------------------------------

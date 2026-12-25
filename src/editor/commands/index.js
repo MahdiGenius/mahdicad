@@ -23,6 +23,7 @@ const APP_COMMANDS = [
   app('OPEN', 'Open', 'folder-open', 'open', [], { needsDoc: false }),
   app('SAVE', 'Save', 'save', 'save', ['QSAVE']),
   app('SAVEAS', 'Save as', 'save-all', 'saveAs'),
+  app('MYDRAWINGS', 'My drawings', 'folder', 'myDrawingsDialog', ['LIBRARY'], { needsDoc: false }),
   app('EXPORT', 'Export', 'download', 'exportDialog', ['EXP']),
   app('DXFOUT', 'Export DXF', 'download', 'exportDxf'),
   app('DWGOUT', 'Export DWG', 'download', 'exportDwg'),
