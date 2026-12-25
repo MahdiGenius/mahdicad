@@ -870,7 +870,7 @@ export async function settingsDialog(app) {
   // browser can vibrate (phones, tablets, touch laptops), not on a desktop PC.
   const touchInput = isPhoneLayout() || !!window.matchMedia?.('(any-pointer: coarse)')?.matches;
   const haptics = supportsHaptics() && touchInput ? check('Vibrate on snaps and picks', s.haptics !== false) : null;
-  // Only phones have a second layout to choose from; computers always show the AutoCAD chrome.
+  // Only the touch shell (phones and tablets) has a second layout to choose from; computers always show the AutoCAD chrome.
   const cadUi = isPhoneLayout() ? check('AutoCAD interface (classic ribbon, status bar and ViewCube)', !!app.cadUi) : null;
   const body = h(
     'form',
@@ -878,7 +878,7 @@ export async function settingsDialog(app) {
     h('fieldset.fs', h('legend', 'Theme'), theme),
     h('fieldset.fs', h('legend', 'Interaction'), trackpad, selPrev, field('Grip size (px)', grip), haptics),
     h('fieldset.fs', h('legend', 'Display'), ucs, cmd),
-    cadUi ? h('fieldset.fs', h('legend', 'Interface'), cadUi, h('p.field-hint', "Off shows AutoCAD's ribbon tabs as touch sheets.")) : null,
+    cadUi ? h('fieldset.fs', h('legend', 'Interface'), cadUi, h('p.field-hint', 'Off uses the touch layout: ribbon tabs open as tool sheets.')) : null,
   );
   const r = await openDialog({ title: 'Settings', body, size: 'md', actions: [{ label: 'Cancel' }, { label: 'OK', primary: true, value: true }] });
   if (!r) return;

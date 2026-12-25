@@ -40,8 +40,9 @@ describe('phone tool rail', () => {
     );
   });
 
-  it('uses the same media query as the phone styles', () => {
+  it('covers phones, narrow windows and touch-first tablets with one media query', () => {
     expect(PHONE_MEDIA).toContain('max-width: 599px');
+    expect(PHONE_MEDIA).toContain('(pointer: coarse) and (max-width: 1600px)');
     const orig = window.matchMedia;
     try {
       window.matchMedia = (q) => ({ matches: q === PHONE_MEDIA });

@@ -135,6 +135,32 @@
   }
 }
 
+/* Tablets: like a phone, a palette opens as a centred bottom sheet over the drawing. */
+@media (min-width: 600px) and (min-height: 561px) and (pointer: coarse) and (max-width: 1600px) {
+  html:not(.cad-ui) .dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    margin: 0 auto;
+    width: min(640px, 100%) !important;
+    max-width: none;
+    min-width: 0;
+    height: min(64%, 640px);
+    border-left: 0;
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+  html:not(.cad-ui) .dock.wide {
+    min-width: 0;
+    width: min(720px, 100%) !important;
+  }
+  html:not(.cad-ui) .dock-resize {
+    display: none;
+  }
+}
+
 /* Properties ------------------------------------------------------------------ */
 
 .props-head {
@@ -739,6 +765,20 @@ body > .welcome-notice {
   }
 }
 
+/* Tablets use the touch shell: the notice sits in the top left corner, and a bottom
+   palette does not narrow it (the overlaid-palette rule above is for desktop windows). */
+@media (min-width: 600px) and (min-height: 561px) and (pointer: coarse) and (max-width: 1600px) {
+  html:not(.cad-ui) .welcome-notice {
+    left: 12px;
+    right: auto;
+    top: 12px;
+    width: min(400px, calc(100% - 32px));
+  }
+  html:not(.cad-ui) .workspace.dock-open .welcome-notice {
+    width: min(400px, calc(100% - 32px));
+  }
+}
+
 /* A phone held sideways: top left, clear of the navigation bar on the right. */
 @media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
   .welcome-notice {
@@ -757,8 +797,8 @@ body > .welcome-notice {
   }
 }
 
-/* The optional AutoCAD interface on a phone keeps the welcome note below the viewport controls. */
-@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+/* The optional AutoCAD interface on a phone or tablet keeps the welcome note below the viewport controls. */
+@media (max-width: 599px), (pointer: coarse) and (max-width: 1600px) {
   html.cad-ui .welcome-notice {
     left: 12px;
     right: auto;

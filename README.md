@@ -59,11 +59,15 @@ without a licence or an installation.
   the app icon offers shortcuts for a new drawing, opening a file and My
   drawings.
 - **Devices** — desktop layout, touch support (tap to pick, drag to pan, pinch
-  to zoom), light and dark themes. Phones get a touch shell: AutoCAD's ribbon
-  tabs as tool sheets with search and recent tools, drafting aids over the
-  drawing, a quick layer chip, command quick keys and the back gesture to close
-  menus and sheets. Selecting objects shows an action bar (Move, Copy, Rotate,
-  Scale, Delete, Properties, Deselect) and a tap on empty space deselects.
+  to zoom), light and dark themes. Phones and tablets get a touch shell by
+  default: AutoCAD's ribbon tabs as tool sheets with search and recent tools,
+  drafting aids over the drawing, a quick layer chip, command quick keys and
+  the back gesture to close menus and sheets. Tablets keep the same layout with
+  the tool bar and bottom sheets centred and sized for the larger screen, and
+  can switch to the classic AutoCAD ribbon, status bar and ViewCube any time
+  with **AutoCAD interface** in Settings ▸ Interface or the app menu.
+  Selecting objects shows an action bar (Move, Copy, Rotate, Scale, Delete,
+  Properties, Deselect) and a tap on empty space deselects.
   When a command asks for a point or an object (or a selection window is being
   drawn), a fingertip drives a precision crosshair that floats above the
   finger, with a 2× magnifier showing the drawing, snaps, rubber band and

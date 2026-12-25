@@ -1539,8 +1539,8 @@ button.vp-btn:hover {
   width: 30px;
 }
 
-/* Portrait phones: the panel keeps clear of the screen edge instead of the navigation bar. */
-@media (max-width: 599px) and (orientation: portrait) {
+/* Portrait phones and tablets: the panel keeps clear of the screen edge instead of the navigation bar. */
+@media (max-width: 599px) and (orientation: portrait), (orientation: portrait) and (pointer: coarse) and (max-width: 1600px) {
   .aids-panel {
     right: 8px;
   }
@@ -1676,13 +1676,13 @@ body.clean-screen .app-root {
   }
 }
 
-/* Phone -------------------------------------------------------------------------------------- */
+/* Touch shell --------------------------------------------------------------------------------- */
 
-/* Portrait phones, narrow windows and landscape phones (touch screens too short for
-   the desktop ribbon and status bar) all use the same touch shell: compact title
-   bar with the app menu, tool bar, large navigation buttons, no ViewCube. */
+/* Phones, tablets and narrow windows all use the same touch shell: compact title
+   bar with the app menu, tool bar, large navigation buttons, no ViewCube. Tablets
+   can switch to the classic AutoCAD chrome in Settings or the application menu. */
 
-@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) and (max-width: 1600px) {
   .app-root {
     grid-template-rows: var(--titlebar-h) 0 auto 1fr 0 auto;
   }
@@ -1789,6 +1789,54 @@ body.clean-screen .app-root {
   }
   .cmdline .cmd-actions {
     display: none !important;
+  }
+}
+
+/* Tablet touch shell: the same tool bar and command line as a phone, with the
+   controls centred and a little larger instead of stretched across the screen.
+   The AutoCAD interface switch above excludes classic chrome, which keeps the
+   desktop ribbon and its side palette. */
+
+@media (min-width: 600px) and (min-height: 561px) and (pointer: coarse) and (max-width: 1600px) {
+  .titlebar {
+    padding: 0 10px;
+  }
+  .qat-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .docbar {
+    padding: 0 10px;
+  }
+  .nav-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .phonebar {
+    justify-content: center;
+    gap: 8px;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  }
+  .pb-btn {
+    flex: 0 1 108px;
+    min-height: 54px;
+    font-size: 11.5px;
+  }
+  .pb-btn .icon {
+    width: 22px;
+    height: 22px;
+  }
+  .cmd-line {
+    padding: 3px 10px;
+  }
+  /* A palette opens as a bottom sheet, so the command line steps up above it and
+     the navigation bar stays in the top right corner of the drawing. */
+  html:not(.cad-ui) .workspace.dock-open .cmdline {
+    right: 0;
+    bottom: var(--dock-h, 0px);
+  }
+  html:not(.cad-ui) .workspace.dock-open .viewnav {
+    right: 8px;
   }
 }
 
@@ -2025,13 +2073,13 @@ body.clean-screen .app-root {
   }
 }
 
-/* AutoCAD interface on a phone ------------------------------------------------------------------
-   The optional second phone layout: the classic AutoCAD chrome on a touch screen.
+/* AutoCAD interface on a phone or tablet ---------------------------------------------------------
+   The optional second touch layout: the classic AutoCAD chrome on a touch screen.
    Ribbon tabs and panels, drawing tabs, status bar, ViewCube, viewport controls and
    the navigation bar come back with touch-sized buttons; the tabbed tool bar and the
    phone-only title bar button give way. */
 
-@media (max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) and (max-width: 1600px) {
   html.cad-ui .app-root {
     --titlebar-h: 40px;
     --tabs-h: 36px;

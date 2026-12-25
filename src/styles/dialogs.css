@@ -1027,6 +1027,39 @@
   background: var(--bg-pressed);
 }
 
+/* Tablets: the phone bottom sheets, held to a comfortable width instead of the
+   whole screen, with larger tool tiles and tabs. */
+@media (min-width: 600px) and (min-height: 561px) and (pointer: coarse) and (max-width: 1600px) {
+  .dialog.sheet {
+    width: min(600px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    margin: auto auto 0;
+  }
+  .dialog.sheet.tool-sheet {
+    width: min(720px, calc(100% - 32px));
+    max-height: min(calc(var(--app-h, 100dvh) * 0.86), 760px);
+  }
+  .dialog.sheet.tool-sheet .ts-tab {
+    height: 46px;
+    padding: 0 10px;
+    font-size: var(--fs-md);
+  }
+  .dialog.sheet.tool-sheet .ts-tab .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .dialog.sheet.tool-sheet .tool-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 8px;
+  }
+  .dialog.sheet.tool-sheet .tool-tile {
+    min-height: 76px;
+  }
+  .dialog.sheet.tool-sheet .tool-tile .icon {
+    width: 26px;
+    height: 26px;
+  }
+}
+
 .radios {
   display: grid;
   gap: 2px;

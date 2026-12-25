@@ -72,7 +72,7 @@ export class App {
     this.commands = buildRegistry();
     this.settings = { ...SETTING_DEFAULTS, ...usableSettings(loadJSON(SETTINGS_KEY, {})) };
     this.themePref = loadTheme();
-    // Classic AutoCAD chrome (ribbon, status bar, ViewCube) on phones, instead of the tabbed touch sheets.
+    // Classic AutoCAD chrome (ribbon, status bar, ViewCube) on phones and tablets, instead of the tabbed touch sheets.
     this.cadUi = loadCadUi();
     document.documentElement.classList.toggle('cad-ui', this.cadUi);
     this.clipboard = null;
@@ -174,8 +174,8 @@ export class App {
     if (launch.library) this.myDrawingsDialog();
     if (launch.open) this.openFilePrompt();
     if (launch.shared) await this.openShared(launch.shared);
-    // Reopen the palettes from last time (desktop only).
-    if (this.dockActive && this.dockOpen.has(this.dockActive) && innerWidth >= 1024) this.showDock(this.dockActive);
+    // Reopen the palettes from last time (desktop chrome only; on the touch layout they open as sheets).
+    if (this.dockActive && this.dockOpen.has(this.dockActive) && innerWidth >= 1024 && (this.cadUi || !this.isPhoneShell())) this.showDock(this.dockActive);
 
     this.handleLaunchItems();
     window.addEventListener('beforeunload', (e) => {
@@ -196,7 +196,7 @@ export class App {
     window.addEventListener('pagehide', () => {
       this.flushAutosave();
     });
-    // Phones (upright or on their side) have the tabbed tool bar instead of the ribbon, and usually no F1 key.
+    // Phones and tablets have the tabbed tool bar instead of the ribbon, and usually no F1 key.
     const phone = this.isPhoneShell();
     this.cmdline.log(phone ? 'Ready. Pick a tool or type a command.' : 'Ready. Type a command, or pick a tool from the ribbon. Press F1 for help.', 'muted');
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
@@ -1237,12 +1237,12 @@ export class App {
 
   // Interface ----------------------------------------------------------------------------
 
-  /** True on the phone touch shell (upright, or on its side with no room for the desktop chrome). */
+  /** True on the touch shell: phones, touch-first tablets and narrow windows. */
   isPhoneShell() {
     return !!window.matchMedia?.(PHONE_MEDIA).matches;
   }
 
-  /** "AutoCAD interface" on a phone: the classic ribbon, status bar and ViewCube instead of the tab sheets. */
+  /** "AutoCAD interface" on a phone or tablet: the classic ribbon, status bar and ViewCube instead of the tab sheets. */
   setCadUi(on) {
     const next = !!on;
     if (next === this.cadUi) return;

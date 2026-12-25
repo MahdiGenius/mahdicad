@@ -1,9 +1,9 @@
 /**
- * Phone tool rail. The touch shell gives a phone AutoCAD's ribbon tabs (Home,
- * Insert, Annotate, View, Output) on its tool bar, and opens each tab's ribbon
- * panels as a sheet sized for a finger. Panel names, tool names and where a
- * tool lives on the ribbon stay the same as on a computer, so the phone teaches
- * the AutoCAD map while it is used for drawing.
+ * Phone and tablet tool rail. The touch shell gives phones and tablets
+ * AutoCAD's ribbon tabs (Home, Insert, Annotate, View, Output) on its tool bar,
+ * and opens each tab's ribbon panels as a sheet sized for a finger. Panel
+ * names, tool names and where a tool lives on the ribbon stay the same as on a
+ * computer, so the phone teaches the AutoCAD map while it is used for drawing.
  *
  * Modify also sits on the rail as a shortcut to Home's Modify panel: in AutoCAD
  * it is a panel inside Home, not a tab of its own, so its tools still trace
@@ -11,8 +11,13 @@
  */
 import { RIBBON } from './ribbon-def.js';
 
-/** Media query for the phone touch shell (upright, or sideways with no room for the desktop chrome). */
-export const PHONE_MEDIA = '(max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse)';
+/**
+ * Media query for the touch shell: phones (upright or sideways), touch-first
+ * tablets up to 1600 px wide (an iPad Pro 12.9" is 1366 px, a Galaxy Tab Ultra
+ * 14.6" is 1480 px, a Surface Pro 1440 px) and any narrow window. Tablets can
+ * switch to the classic AutoCAD chrome in Settings or the application menu.
+ */
+export const PHONE_MEDIA = '(max-width: 599px), (pointer: coarse) and (max-width: 1600px)';
 
 /** Rail buttons in AutoCAD's order, with the icon for the rail button. `panel` marks a shortcut to one panel of another ribbon tab. */
 const RAIL = [
@@ -45,7 +50,7 @@ export function phoneTab(id) {
   return PHONE_TABS.find((t) => t.id === id) || null;
 }
 
-/** True when the phone touch shell is active (upright, or on its side with no room for the desktop chrome). */
+/** True when the touch shell is active (a phone, a tablet or a narrow window). */
 export function isPhoneLayout() {
   return typeof window !== 'undefined' && !!window.matchMedia?.(PHONE_MEDIA).matches;
 }
