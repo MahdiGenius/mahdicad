@@ -437,7 +437,7 @@
   min-width: 200px;
   max-width: 360px;
   max-height: calc(100vh - 16px);
-  max-height: calc(100dvh - 16px);
+  max-height: calc(var(--app-h, 100dvh) - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -615,7 +615,7 @@
   overflow: visible;
   position: fixed;
   left: 50%;
-  top: 56px;
+  top: calc(56px + env(safe-area-inset-top, 0px));
   transform: translateX(-50%);
   z-index: 1200;
   display: flex;

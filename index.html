@@ -7,7 +7,13 @@
     <meta name="description" content="MahdiCAD — free 2D drafting and design in the browser: precise drawing and editing, layers, blocks, dimensions, hatching, and DWG and DXF files. Works on phones, tablets and computers, online and offline." />
     <title>MahdiCAD</title>
     <meta name="application-name" content="MahdiCAD" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="MahdiCAD" />
+    <!-- Dark theme paints behind the status bar (the app shell leaves room with safe-area-inset-top);
+         the light theme keeps the readable default status bar. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#e8e8e8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#2a2a2a" media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href="./manifest.json" />
@@ -20,8 +26,13 @@
       // chose Light or System.
       try {
         var t = localStorage.getItem('cad.theme');
+        var light = t === 'light' || (t === 'system' && window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches);
         if (t === 'light') document.documentElement.dataset.theme = 'light';
         else if (t !== 'system') document.documentElement.dataset.theme = 'dark';
+        if (light) {
+          var bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (bar) bar.content = 'default';
+        }
         if (localStorage.getItem('cad.interface') === 'cad') document.documentElement.classList.add('cad-ui');
       } catch (e) {
         document.documentElement.dataset.theme = 'dark';

@@ -119,6 +119,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // The page's update check asks the network for the deployed index.html; never answer it from cache.
+  if (url.searchParams.has('__mahdicad_check')) return;
+
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)

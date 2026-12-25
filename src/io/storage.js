@@ -265,6 +265,21 @@ export const library = {
 };
 
 /**
+ * Ask the browser to keep this app's storage (recovery copies and My drawings)
+ * when the device runs low on space. Resolves true when storage is persistent.
+ */
+export async function requestPersistence() {
+  try {
+    const s = typeof navigator !== 'undefined' ? navigator.storage : null;
+    if (!s?.persist) return false;
+    if (s.persisted && (await s.persisted())) return true;
+    return !!(await s.persist());
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Claim the recovery session for this tab. Resolves true when this tab owns
  * it (the lock is held until the tab closes), false when another tab does.
  */

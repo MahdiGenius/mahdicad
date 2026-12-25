@@ -2,7 +2,9 @@
 
 .dialog {
   width: min(520px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
+  /* --app-h follows the visible page while a phone keyboard covers part of it. */
+  max-height: calc(100vh - 32px);
+  max-height: calc(var(--app-h, 100dvh) - 32px);
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
@@ -73,9 +75,10 @@
 }
 
 .dialog.sheet {
-  margin: auto auto 0;
-  width: 100%;
-  max-width: 100%;
+  /* Full width on an upright phone; on a phone held sideways it stays clear of the notch. */
+  width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-width: none;
+  margin: auto env(safe-area-inset-right) 0 env(safe-area-inset-left);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -211,7 +214,7 @@
 /* My drawings (library) */
 
 .dialog.library-dlg.sheet {
-  max-height: min(88dvh, 680px);
+  max-height: min(calc(var(--app-h, 100dvh) * 0.88), 680px);
 }
 
 .lib-head {
@@ -234,7 +237,7 @@
   display: grid;
   gap: 6px;
   align-content: start;
-  max-height: min(52dvh, 400px);
+  max-height: min(calc(var(--app-h, 100dvh) * 0.52), 400px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -637,7 +640,7 @@
 /* Phone tool sheet: AutoCAD's ribbon tabs and panels, sized for touch. */
 
 .dialog.sheet.tool-sheet {
-  max-height: min(88dvh, 680px);
+  max-height: min(calc(var(--app-h, 100dvh) * 0.88), 680px);
 }
 
 .tool-sheet .dialog-head {
@@ -1008,4 +1011,22 @@
   .dock textarea {
     font-size: 16px;
   }
+}
+
+/* On-screen keyboard: iOS Safari shrinks only the visible part of the page
+   (viewport.js tracks it in --app-h/--app-top/--app-bottom). Dialogs live in the
+   top layer, outside .app-root, so they anchor themselves inside that visible
+   part: ordinary dialogs at the top, bottom sheets just above the keyboard. */
+html.keyboard-open .dialog[open] {
+  top: calc(var(--app-top, 0px) + env(safe-area-inset-top, 0px) + 12px);
+  bottom: auto;
+  margin-top: 0;
+  max-height: calc(var(--app-h, 100dvh) - env(safe-area-inset-top, 0px) - 24px);
+}
+
+html.keyboard-open .dialog.sheet[open] {
+  top: auto;
+  bottom: var(--app-bottom, 0px);
+  margin-top: 0;
+  max-height: calc(var(--app-h, 100dvh) - 24px);
 }

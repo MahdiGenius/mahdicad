@@ -15,7 +15,7 @@ import { CommandLine } from './ui/commandline.js';
 import { StatusBar } from './ui/statusbar.js';
 import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
-import { watchInstall, offerInstall, installKind } from './ui/install.js';
+import { watchInstall, offerInstall, installKind, isStandalone } from './ui/install.js';
 import { bindViewportHeight } from './ui/viewport.js';
 import { colorCss } from './core/colors.js';
 import { PropertiesPalette } from './ui/properties.js';
@@ -141,6 +141,8 @@ export class App {
 
     // Only one tab restores and records the session; others start fresh.
     this.ownsSession = await storage.acquireSessionLock();
+    // An installed app is a deliberate place to keep drawings: ask the browser not to evict them.
+    if (isStandalone()) this.protectStorage();
     if (this.ownsSession) await this.restoreSession();
     const params = new URLSearchParams(location.search);
     if (params.has('sample')) {
@@ -505,6 +507,8 @@ export class App {
       });
       if (!ok) throw new Error('Recovery storage is not available');
       this.recoveryFailed = false;
+      // Real work has been done: keep the browser from clearing its recovery copies when space runs low.
+      if (modified) this.protectStorage();
       doc._recModified = modified;
       // Saved again without a change while encoding (a command that changed nothing).
       if (modified && !doc.drawing.modified && !this._autosaveTimers.has(doc.id)) this.scheduleAutosave(doc);
@@ -524,6 +528,20 @@ export class App {
     }
     this._autosaveTimers.clear();
     return Promise.all([...this._autosaving]);
+  }
+
+  /**
+   * Ask the browser to keep this app's drawings (recovery copies and My drawings)
+   * when the device runs low on space. Asked once per visit, when there is work to keep.
+   */
+  protectStorage() {
+    if (this._persistAsked) return;
+    this._persistAsked = true;
+    try {
+      Promise.resolve(storage.requestPersistence?.()).catch(() => {});
+    } catch {
+      /* storage API unavailable */
+    }
   }
 
   saveSession() {
@@ -797,6 +815,7 @@ export class App {
       const now = Date.now();
       const entry = { id: prev?.id ?? doc.file.libraryId ?? newLibraryId(), name: doc.name, created: prev?.created ?? now, updatedAt: now, size: blob.size, data: blob };
       if (!(await storage.library.put(entry))) throw new Error('This browser could not store the drawing (storage is unavailable or full).');
+      this.protectStorage();
       doc.file = { source: 'library', libraryId: entry.id, kind: 'native', name: `${entry.name}${kindExt('native')}`, path: null };
       doc.drawing.markSaved(rev);
       this.refreshAll();
@@ -971,6 +990,7 @@ export class App {
       const now = Date.now();
       const entry = { id: prev?.id ?? id ?? newLibraryId(), name, created: prev?.created ?? now, updatedAt: now, size: blob.size, data: blob };
       if (!(await storage.library.put(entry))) throw new Error('This browser could not store the drawing (storage is unavailable or full).');
+      this.protectStorage();
       doc.file = { source: 'library', libraryId: entry.id, kind: 'native', name: `${entry.name}${kindExt('native')}`, path: null };
       doc.name = entry.name;
       doc.drawing.markSaved(rev);
@@ -1179,6 +1199,9 @@ export class App {
     this.editor?.drawOverlay();
     // The browser chrome follows the chosen theme, not only the system one.
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = cs.getPropertyValue('--bg-app').trim();
+    // Installed on iPhone: the dark theme paints behind the status bar, the light theme does not.
+    const bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (bar) bar.content = dark ? 'black-translucent' : 'default';
     // Thumbnails and swatches are drawn with the text color.
     this.blocks?.refresh();
     if (this.ribbon?.contextual) this.ribbon.renderBody();
@@ -1201,7 +1224,7 @@ export class App {
     let last = '';
     const apply = () => {
       const r = wrap.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const dpr = canvasPixelRatio(window.devicePixelRatio || 1, this.isPhoneShell());
       const key = `${r.width}x${r.height}@${dpr}`;
       if (key === last) return;
       last = key;
@@ -1894,6 +1917,15 @@ export class App {
       this.cmdline.type(e.key);
     }
   }
+}
+
+/**
+ * Drawing buffer resolution for a screen's pixel ratio. A phone screen has far
+ * fewer pixels to fill than its 3x ratio suggests: capping it at 2 keeps lines
+ * sharp while panning and zooming stay smooth and the GPU battery use is lower.
+ */
+export function canvasPixelRatio(devicePixelRatio, phone) {
+  return Math.min(devicePixelRatio || 1, phone ? 2 : 3);
 }
 
 // Helpers ---------------------------------------------------------------------------------

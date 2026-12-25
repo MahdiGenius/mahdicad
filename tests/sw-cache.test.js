@@ -39,6 +39,14 @@ describe('offline app shell', () => {
     expect(answered).toBe(false);
     expect(sw.lookups).toEqual([]);
   });
+
+  it('lets the update check reach the network instead of answering from the cache', () => {
+    const sw = worker();
+    let answered = false;
+    sw.listeners.fetch({ request: new Request('https://cad.example/index.html?__mahdicad_check=123'), respondWith: () => (answered = true) });
+    expect(answered).toBe(false);
+    expect(sw.lookups).toEqual([]);
+  });
 });
 
 /** The worker with a cache that really stores, a network that has `online` files, and `tabs` open windows. */

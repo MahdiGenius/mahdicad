@@ -33,9 +33,10 @@
   min-height: 0;
   overscroll-behavior: none;
   /* A phone held sideways has its notch and rounded corners over the left and
-     right edges (the page covers the whole screen, see viewport-fit). */
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+     right edges, and an installed iPhone app paints behind the status bar at the
+     top (the page covers the whole screen, see viewport-fit). The padding covers
+     them, so the title bar keeps its full height below the status bar. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
 /* Dynamic viewport height follows the browser bars and the on-screen keyboard;
@@ -55,7 +56,6 @@
   align-items: center;
   gap: 8px;
   padding: 0 6px 0 5px;
-  padding-top: env(safe-area-inset-top);
   background: var(--bg-app);
   border-bottom: 1px solid var(--border);
   min-width: 0;
@@ -2111,7 +2111,6 @@ body.clean-screen .app-root {
   html.cad-ui .titlebar {
     gap: 4px;
     padding: 0 4px;
-    padding-top: env(safe-area-inset-top);
   }
   html.cad-ui .title {
     justify-content: center;
