@@ -12,7 +12,7 @@ import { PHONE_TABS, PHONE_MEDIA } from './ui/phone-tools.js';
 import { APP_NAME, REPO_URL } from './brand.js';
 import { Ribbon } from './ui/ribbon.js';
 import { CommandLine } from './ui/commandline.js';
-import { StatusBar, PHONE_AIDS } from './ui/statusbar.js';
+import { StatusBar } from './ui/statusbar.js';
 import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
 import { watchInstall, offerInstall, installKind } from './ui/install.js';
@@ -137,7 +137,6 @@ export class App {
     this.bindDrop();
     this.bindDock();
     this.renderPhonebar();
-    this.renderCadAids();
     this.applySettings();
 
     // Only one tab restores and records the session; others start fresh.
@@ -930,8 +929,8 @@ export class App {
     this.shell?.canvasWrap.classList.toggle('no-cmdline', !s.showCmdLine);
     this.editor?.drawOverlay();
     this.status?.refresh();
-    // Phone drawing strip switches: keep each chip's on/off state in step with the setting.
-    for (const [k, b] of this.aidButtons || []) b.setAttribute('aria-pressed', String(!!s[k]));
+    // Phone drafting aids panel: keep each switch and the command line button's active dot in step with the settings.
+    this.cmdline?.aids?.refresh();
     this.ribbon?.refresh();
   }
 
@@ -1253,38 +1252,6 @@ export class App {
       h('button.pb-btn.pb-cmd.pb-tab', { type: 'button', onClick: () => this.cmdline.tab() }, icon('chevron-right', 20), h('span', 'Tab')),
       h('button.pb-btn.pb-cmd.pb-undo', { type: 'button', onClick: () => this.undo() }, icon('undo', 20), h('span', 'Undo')),
     );
-  }
-
-  /** Drafting aid switches on the phone drawing strip (Grid, Snap, Ortho, Polar, OSnap...). */
-  renderCadAids() {
-    const strip = this.shell?.aids;
-    if (!strip) return;
-    clear(strip);
-    this.aidButtons = new Map();
-    for (const t of PHONE_AIDS) {
-      const chip = h(
-        'button.aid-chip',
-        {
-          type: 'button',
-          'aria-pressed': String(!!this.settings[t.key]),
-          'aria-label': t.label,
-          'data-key': t.key,
-          onClick: () => this.toggleSetting(t.key),
-        },
-        icon(t.icon, 15),
-        h('span.aid-label', t.short || t.label),
-      );
-      this.aidButtons.set(t.key, chip);
-      // Snap spacing, polar increments and object snap modes open from the arrow beside the switch.
-      const more = t.menu
-        ? h(
-            'button.aid-more',
-            { type: 'button', 'aria-label': `${t.label} settings`, 'aria-haspopup': 'menu', onClick: (e) => this.status.menu(t.menu, e.currentTarget) },
-            icon('chevron-down', 12),
-          )
-        : null;
-      strip.append(h('span.aid-group', chip, more));
-    }
   }
 
   /** The phone title bar's current layer chip: swatch, layer name, and the layer list on tap. */

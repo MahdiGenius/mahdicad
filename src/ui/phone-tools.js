@@ -4,25 +4,34 @@
  * panels as a sheet sized for a finger. Panel names, tool names and where a
  * tool lives on the ribbon stay the same as on a computer, so the phone teaches
  * the AutoCAD map while it is used for drawing.
+ *
+ * Modify also sits on the rail as a shortcut to Home's Modify panel: in AutoCAD
+ * it is a panel inside Home, not a tab of its own, so its tools still trace
+ * their real ribbon path ("Trim — Home ▸ Modify ▸ Trim") and search finds them once.
  */
 import { RIBBON } from './ribbon-def.js';
 
 /** Media query for the phone touch shell (upright, or sideways with no room for the desktop chrome). */
 export const PHONE_MEDIA = '(max-width: 599px), (orientation: landscape) and (max-height: 560px) and (pointer: coarse)';
 
-/** Ribbon tabs on the rail, in AutoCAD's order, with the icon for the rail button. */
+/** Rail buttons in AutoCAD's order, with the icon for the rail button. `panel` marks a shortcut to one panel of another ribbon tab. */
 const RAIL = [
   { id: 'home', icon: 'home' },
+  { id: 'modify', icon: 'move', ribbonTab: 'home', panel: 'Modify' },
   { id: 'insert', icon: 'block-insert' },
   { id: 'annotate', icon: 'dim-linear' },
   { id: 'view', icon: 'eye' },
   { id: 'output', icon: 'printer' },
 ];
 
-/** Rail buttons: [{ id, label, icon }]. Labels come from the ribbon, AutoCAD's own tab names. */
-export const PHONE_TABS = RAIL.map(({ id, icon: iconName }) => {
-  const tab = RIBBON.find((t) => t.id === id);
-  return { id, label: tab?.label || id, icon: iconName };
+/**
+ * Rail buttons: [{ id, label, icon, ribbonTab?, panel? }]. Labels come from the
+ * ribbon, AutoCAD's own tab names (Modify takes its panel's name).
+ */
+export const PHONE_TABS = RAIL.map((entry) => {
+  if (entry.panel) return { ...entry, label: entry.panel };
+  const tab = RIBBON.find((t) => t.id === entry.id);
+  return { id: entry.id, label: tab?.label || entry.id, icon: entry.icon };
 });
 
 const THEMES = [
@@ -113,20 +122,29 @@ function panelTiles(app, panel) {
 
 /**
  * The sheet for a rail tab: AutoCAD's panel titles and tools for that tab.
- * Returns { id, label, sections: [{ title, tiles }] }, or null for an unknown tab.
+ * Returns { id, label, ribbonLabel, sections: [{ title, tiles }] }, or null for
+ * an unknown tab. `label` is the rail button (Modify for its shortcut); `ribbonLabel`
+ * is the AutoCAD tab the tools really live on (Home), used for traces and option paths.
  * Tiles are command ({ kind: 'cmd', cmd, args, label, icon, variants? }), setting
  * toggle ({ kind: 'toggle', setting, label, icon, on }) or theme choice
  * ({ kind: 'theme', value, label, icon, checked }).
  */
 export function buildPhoneSheet(app, tabId) {
-  const tab = RIBBON.find((t) => t.id === tabId);
+  const rail = PHONE_TABS.find((t) => t.id === tabId);
+  const tab = RIBBON.find((t) => t.id === (rail?.ribbonTab || tabId));
   if (!tab) return null;
+  let panels = tab.panels || [];
+  if (rail?.panel) {
+    const wanted = rail.panel;
+    panels = panels.filter((p) => p.title === wanted);
+    if (!panels.length) return null;
+  }
   const sections = [];
-  for (const panel of tab.panels || []) {
+  for (const panel of panels) {
     const tiles = panelTiles(app, panel);
     if (tiles.length) sections.push({ title: panel.title, tiles });
   }
-  return { id: tab.id, label: tab.label, sections };
+  return { id: rail?.id || tab.id, label: rail?.label || tab.label, ribbonLabel: tab.label, sections };
 }
 
 // Recent tools and the last opened tab, kept on the device ----------------------------------
@@ -224,6 +242,8 @@ export function phoneCatalog(app) {
   const aliases = commandAliases(app.commands);
   const items = [];
   for (const t of PHONE_TABS) {
+    // Shortcut tabs (Modify) repeat a panel of another tab; its tools are listed once, under their ribbon tab.
+    if (t.ribbonTab) continue;
     const sheet = buildPhoneSheet(app, t.id);
     if (!sheet) continue;
     for (const section of sheet.sections) {

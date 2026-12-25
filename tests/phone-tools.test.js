@@ -15,11 +15,29 @@ function makeApp() {
 }
 
 describe('phone tool rail', () => {
-  it('carries AutoCAD’s ribbon tabs in order', () => {
-    expect(PHONE_TABS.map((t) => t.label)).toEqual(['Home', 'Insert', 'Annotate', 'View', 'Output']);
-    expect(PHONE_TABS.every((t) => RIBBON.some((r) => r.id === t.id))).toBe(true);
+  it('carries AutoCAD’s ribbon tabs in order, with Modify as a shortcut to Home’s Modify panel', () => {
+    expect(PHONE_TABS.map((t) => t.label)).toEqual(['Home', 'Modify', 'Insert', 'Annotate', 'View', 'Output']);
+    expect(RIBBON.some((r) => r.id === 'modify')).toBe(false);
+    // Every rail button either is a ribbon tab or mirrors one panel of a ribbon tab (Modify is a panel on Home in AutoCAD).
+    expect(
+      PHONE_TABS.every((t) => (t.ribbonTab ? RIBBON.some((r) => r.id === t.ribbonTab && r.panels.some((p) => p.title === t.panel)) : RIBBON.some((r) => r.id === t.id))),
+    ).toBe(true);
     expect(phoneTab('view').label).toBe('View');
+    expect(phoneTab('modify')).toMatchObject({ id: 'modify', label: 'Modify', icon: 'move', ribbonTab: 'home', panel: 'Modify' });
     expect(phoneTab('manage')).toBeNull();
+  });
+
+  it('opens Modify as Home’s Modify panel while tracing its real ribbon tab', () => {
+    const app = makeApp();
+    const home = buildPhoneSheet(app, 'home');
+    const modify = buildPhoneSheet(app, 'modify');
+    expect(modify.label).toBe('Modify');
+    expect(modify.ribbonLabel).toBe('Home');
+    expect(modify.sections.map((s) => s.title)).toEqual(['Modify']);
+    expect(modify.sections[0].tiles).toEqual(home.sections.find((s) => s.title === 'Modify').tiles);
+    expect(modify.sections[0].tiles.map((t) => t.label)).toEqual(
+      expect.arrayContaining(['Move', 'Copy', 'Stretch', 'Rotate', 'Mirror', 'Scale', 'Trim', 'Fillet', 'Array', 'Erase', 'Explode', 'Offset', 'Join', 'Break', 'Lengthen', 'Align']),
+    );
   });
 
   it('uses the same media query as the phone styles', () => {
@@ -99,5 +117,6 @@ describe('phone tool rail', () => {
     expect(phoneTrace('Home', 'Draw', 'Circle', 'Center, Radius')).toBe('Circle: Center, Radius — Home ▸ Draw ▸ Circle ▸ Center, Radius');
     expect(phoneTrace('Home', 'Draw', 'Rectangle', 'Rectangle')).toBe('Rectangle — Home ▸ Draw ▸ Rectangle');
     expect(phoneTrace('Home', 'Draw', 'Rectangle', 'Polygon')).toBe('Rectangle: Polygon — Home ▸ Draw ▸ Rectangle ▸ Polygon');
+    expect(phoneTrace('Home', 'Modify', 'Trim')).toBe('Trim — Home ▸ Modify ▸ Trim');
   });
 });

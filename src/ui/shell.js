@@ -116,9 +116,7 @@ export function buildShell(app) {
     navBtn(app, 'zoom-out', 'Zoom out', () => app.editor.zoomBy(1 / 1.6)),
   );
   const emptyState = h('div.empty-state', { hidden: true });
-  // Drafting aid switches (Grid, Snap, Ortho, Polar, OSnap...) on the phone touch shell, where the status bar is hidden.
-  const aids = h('div.cad-aids', { role: 'toolbar', 'aria-label': 'Drafting aids' });
-  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, viewportControls, aids, viewcube, nav, emptyState);
+  const canvasWrap = h('div.canvas-wrap', glCanvas, overlay, canvasHelp, viewportControls, viewcube, nav, emptyState);
 
   // Dock with palettes
   const dockTabs = h('div.dock-tabs', { role: 'tablist', 'aria-label': 'Palettes' });
@@ -132,7 +130,7 @@ export function buildShell(app) {
   const phonebar = h('nav.phonebar', { 'aria-label': 'AutoCAD ribbon tabs' });
 
   const root = h('div.app-root', titlebar, h('div.ribbon-slot'), docbar, workspace, h('div.status-slot'), phonebar);
-  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, aids, layerChip, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
+  return { root, titlebar, title, themeBtn, undoBtn, redoBtn, doctabs, glCanvas, overlay, canvasWrap, layerChip, nav, emptyState, dock, dockTabs, dockBody, dockResize, workspace, phonebar, github };
 }
 
 function navBtn(app, ic, label, fn) {

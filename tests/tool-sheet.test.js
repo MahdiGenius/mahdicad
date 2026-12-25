@@ -55,7 +55,7 @@ describe('phone tool sheet', () => {
     const p = toolSheet(app, PHONE_TABS[0]);
     const dlg = openSheet();
     expect(dlg.querySelector('.dialog-title').textContent).toBe('AutoCAD tools');
-    expect([...dlg.querySelectorAll('.ts-tab')].map((b) => b.textContent.trim())).toEqual(['Home', 'Insert', 'Annotate', 'View', 'Output']);
+    expect([...dlg.querySelectorAll('.ts-tab')].map((b) => b.textContent.trim())).toEqual(['Home', 'Modify', 'Insert', 'Annotate', 'View', 'Output']);
     expect(dlg.querySelector('.ts-tab[aria-selected="true"]').textContent.trim()).toBe('Home');
     expect([...dlg.querySelectorAll('.ts-panel-title')].map((x) => x.textContent)).toEqual(['Draw', 'Modify', 'Annotation', 'Layers', 'Block', 'Properties', 'Utilities', 'Clipboard']);
 
@@ -87,6 +87,34 @@ describe('phone tool sheet', () => {
     expect(openSheet()).toBeNull();
     expect(app.runs).toEqual([{ cmd: 'CIRCLE', args: { mode: '2p' } }]);
     expect(app.logs.at(-1)).toEqual({ text: 'Circle: 2-Point — Home ▸ Draw ▸ Circle ▸ 2-Point', kind: 'muted' });
+  });
+
+  it('opens the Modify sheet from the rail and traces Home ▸ Modify', async () => {
+    const app = makeApp();
+    const p = toolSheet(app, PHONE_TABS.find((t) => t.id === 'modify'));
+    const dlg = openSheet();
+    expect(dlg.querySelector('.ts-tab[aria-selected="true"]').textContent.trim()).toBe('Modify');
+    expect([...dlg.querySelectorAll('.ts-panel-title')].map((x) => x.textContent)).toEqual(['Modify']);
+    expect(tile(dlg, 'Line')).toBeUndefined();
+    expect(tile(dlg, 'Move')).toBeTruthy();
+
+    // A split tool opens its options with the real ribbon path and goes back to the Modify sheet.
+    tile(dlg, 'Trim').click();
+    expect(dlg.querySelector('.ts-options-title').textContent).toBe('Trim');
+    expect(dlg.querySelector('.ts-options-path').textContent).toBe('Home ▸ Modify ▸ Trim');
+    expect(dlg.querySelector('.ts-back').getAttribute('aria-label')).toBe('Back to Modify');
+    [...dlg.querySelectorAll('.ts-option')].find((b) => b.textContent.includes('Extend')).click();
+    await p;
+    expect(openSheet()).toBeNull();
+    expect(app.runs).toEqual([{ cmd: 'EXTEND', args: undefined }]);
+    expect(app.logs.at(-1)).toEqual({ text: 'Trim: Extend — Home ▸ Modify ▸ Trim ▸ Extend', kind: 'muted' });
+
+    const p2 = toolSheet(app, PHONE_TABS.find((t) => t.id === 'modify'));
+    const dlg2 = openSheet();
+    tile(dlg2, 'Move').click();
+    await p2;
+    expect(app.runs.at(-1)).toEqual({ cmd: 'MOVE', args: undefined });
+    expect(app.logs.at(-1)).toEqual({ text: 'Move — Home ▸ Modify ▸ Move', kind: 'muted' });
   });
 
   it('switches ribbon tabs inside the sheet', async () => {

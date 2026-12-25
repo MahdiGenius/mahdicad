@@ -1223,7 +1223,7 @@ export async function toolSheet(app, tab) {
     }
   };
 
-  const openOptions = (tabId, tabLabel, panelTitle, tile) => {
+  const openOptions = (tabId, tabLabel, panelTitle, tile, backLabel = tabLabel) => {
     const scroll = content.scrollTop;
     const path = `${tabLabel} ▸ ${panelTitle} ▸ ${tile.label}`;
     const list = h(
@@ -1242,7 +1242,7 @@ export async function toolSheet(app, tab) {
       'button.icon-btn.ts-back',
       {
         type: 'button',
-        'aria-label': `Back to ${tabLabel}`,
+        'aria-label': `Back to ${backLabel}`,
         onClick: () => {
           renderCurrent();
           content.scrollTop = scroll;
@@ -1257,7 +1257,9 @@ export async function toolSheet(app, tab) {
     back.focus({ preventScroll: true });
   };
 
-  const tileButton = (tabId, tabLabel, panelTitle, tile) => {
+  // tabLabel is the AutoCAD ribbon tab for traces and option paths; backLabel is where
+  // the options view returns to (the Modify sheet returns to Modify, tracing Home ▸ Modify).
+  const tileButton = (tabId, tabLabel, panelTitle, tile, backLabel = tabLabel) => {
     if (tile.kind === 'toggle') {
       const on = !!app.settings?.[tile.setting];
       const sub = h('span.tool-tile-sub', on ? 'On' : 'Off');
@@ -1306,7 +1308,7 @@ export async function toolSheet(app, tab) {
       {
         type: 'button',
         onClick: () => {
-          if (variants) openOptions(tabId, tabLabel, panelTitle, { ...tile, variants, key });
+          if (variants) openOptions(tabId, tabLabel, panelTitle, { ...tile, variants, key }, backLabel);
           else runTile(tabId, tabLabel, panelTitle, tile);
         },
       },
@@ -1342,9 +1344,11 @@ export async function toolSheet(app, tab) {
     renderRecent();
     const sheet = buildPhoneSheet(app, activeId);
     if (!sheet) return;
+    // A shortcut tab (Modify) shows its panel, while each tool traces AutoCAD's real tab (Home).
+    const traceTab = sheet.ribbonLabel || sheet.label;
     for (const section of sheet.sections) {
       const grid = h('div.tool-grid');
-      for (const tile of section.tiles) grid.append(tileButton(sheet.id, sheet.label, section.title, tile));
+      for (const tile of section.tiles) grid.append(tileButton(sheet.id, traceTab, section.title, tile, sheet.label));
       content.append(h('section.ts-panel', { 'aria-label': `${section.title} — ${sheet.label}` }, h('h3.ts-panel-title', section.title), grid));
     }
   };

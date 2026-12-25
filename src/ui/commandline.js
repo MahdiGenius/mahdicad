@@ -6,6 +6,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { showMenu } from './menu.js';
+import { DraftingAids } from './aids.js';
 
 const MAX_HISTORY = 400;
 
@@ -47,12 +48,16 @@ export class CommandLine {
     );
     this.enterBtn = h('button.btn.sm.cmd-action', { type: 'button', onClick: () => this.submit() }, 'Enter');
     this.cancelBtn = h('button.btn.sm.ghost.cmd-action', { type: 'button', onClick: () => this.app.editor.cancel() }, 'Cancel');
+    // Phone touch shell: drafting aids live in a panel off the command line instead of a strip over the drawing.
+    this.aids = new DraftingAids(app);
     this.line = h(
       'div.cmd-line',
       this.menuBtn,
       h('div.cmd-main', h('div.cmd-text', this.promptEl, this.optionsEl), this.input),
       h('div.cmd-actions', this.cancelBtn, this.enterBtn),
+      this.aids.button,
       this.expandBtn,
+      this.aids.panel,
     );
     this.el = h('div.cmdline', { role: 'region', 'aria-label': 'Command line' }, this.suggestEl, this.history, this.line);
     this.el.classList.add('idle');

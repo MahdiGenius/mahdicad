@@ -17,7 +17,8 @@ export function closeMenus(keep = 0) {
 }
 
 /**
- * Show a menu. `at` is { x, y } (client px) or an anchor element.
+ * Show a menu. `at` is { x, y } (client px), an anchor element, or an anchor box
+ * { rect: { left, right, top, bottom } } captured before its element went away.
  * Returns a handle with close().
  */
 export function showMenu(at, items, opts = {}) {
@@ -86,13 +87,14 @@ export function showMenu(at, items, opts = {}) {
   }
   document.body.append(el);
 
-  // Position inside the viewport.
+  // Position inside the viewport. An anchor box ({ rect }) keeps the menu in place
+  // after the button it was opened from is hidden, as when a phone panel closes.
   let x, y;
-  if (at instanceof Element) {
-    const r = at.getBoundingClientRect();
-    x = opts.alignRight ? r.right - el.offsetWidth : r.left;
-    y = r.bottom + 2;
-    if (y + el.offsetHeight > innerHeight - 8 && r.top - el.offsetHeight - 2 > 8) y = r.top - el.offsetHeight - 2;
+  const box = at instanceof Element ? at.getBoundingClientRect() : at?.rect;
+  if (box) {
+    x = opts.alignRight ? box.right - el.offsetWidth : box.left;
+    y = box.bottom + 2;
+    if (y + el.offsetHeight > innerHeight - 8 && box.top - el.offsetHeight - 2 > 8) y = box.top - el.offsetHeight - 2;
   } else {
     x = at.x;
     y = at.y;

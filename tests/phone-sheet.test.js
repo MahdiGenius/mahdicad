@@ -88,8 +88,26 @@ describe('phone tool sheet search', () => {
     const layer = searchPhoneTools(app, 'layer properties');
     expect(layer.some((s) => s.tiles.some((t) => t.label === 'Layer Properties'))).toBe(true);
 
+    // Modify is a rail shortcut for Home’s Modify panel: its tools are listed once, under Home ▸ Modify.
+    const trim = searchPhoneTools(app, 'trim');
+    expect(trim.filter((s) => s.panelTitle === 'Modify').map((s) => s.title)).toEqual(['Home ▸ Modify']);
+    expect(phoneCatalog(app).some((t) => t.tabId === 'modify')).toBe(false);
+
     expect(searchPhoneTools(app, 'zzzz-no-such-tool')).toEqual([]);
     expect(searchPhoneTools(app, '   ')).toEqual([]);
+  });
+
+  it('runs a tool found by search with its real ribbon path (Home ▸ Modify)', async () => {
+    const app = makeApp();
+    const p = toolSheet(app, PHONE_TABS[0]);
+    const dlg = openSheet();
+    typeInSearch(dlg, 'offset');
+    expect([...dlg.querySelectorAll('.ts-panel-title')].map((x) => x.textContent)).toContain('Home ▸ Modify');
+    tile(dlg, 'Offset').click();
+    await p;
+    expect(openSheet()).toBeNull();
+    expect(app.runs).toEqual([{ cmd: 'OFFSET', args: undefined }]);
+    expect(app.logs.at(-1)).toEqual({ text: 'Offset — Home ▸ Modify ▸ Offset', kind: 'muted' });
   });
 
   it('filters the sheet live, opens a split tool’s options, and restores the tab when cleared', async () => {
@@ -174,6 +192,8 @@ describe('phone recent tools and last tab', () => {
 
   it('remembers the last opened tab and ignores unknown or damaged values', () => {
     expect(loadPhoneTab()).toBeNull();
+    savePhoneTab('modify');
+    expect(loadPhoneTab()).toBe('modify');
     savePhoneTab('view');
     expect(loadPhoneTab()).toBe('view');
     savePhoneTab('manage');

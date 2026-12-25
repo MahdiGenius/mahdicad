@@ -1103,6 +1103,7 @@ button.vp-btn:hover {
 }
 
 .cmd-line {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1362,10 +1363,80 @@ button.vp-btn:hover {
   display: none;
 }
 
-/* Phone drafting aids strip: shown over the top of the drawing in the touch shell
-   (the status bar with the same switches is hidden there). */
-.cad-aids {
+/* Drafting aids on the phone touch shell: a button in the command line opens a panel
+   of switches (Grid, Snap, Ortho, Polar, OSnap...) so the drawing keeps its whole area.
+   The classic AutoCAD interface has the status bar switches instead and hides the button. */
+.aids-btn {
   display: none;
+  position: relative;
+}
+
+/* A small dot marks that at least one drafting aid is on. */
+.aids-btn.has-active::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--cmd-bg);
+}
+
+.aids-panel {
+  position: absolute;
+  right: 60px;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  width: min(326px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-elev);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.aids-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 8px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.aids-panel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.aids-panel .aid-group {
+  width: 100%;
+}
+
+.aids-panel .aid-chip {
+  flex: 1;
+  justify-content: flex-start;
+  height: 36px;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+
+.aids-panel .aid-more {
+  width: 30px;
+}
+
+/* Portrait phones: the panel keeps clear of the screen edge instead of the navigation bar. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .aids-panel {
+    right: 8px;
+  }
 }
 
 .aid-group {
@@ -1425,10 +1496,6 @@ button.vp-btn:hover {
   background: var(--bg-pressed);
 }
 
-html.cad-ui .cad-aids {
-  display: none !important;
-}
-
 /* Clean screen ---------------------------------------------------------------------------- */
 
 body.clean-screen .ribbon,
@@ -1439,11 +1506,6 @@ body.clean-screen .titlebar {
 
 body.clean-screen .app-root {
   grid-template-rows: 0 0 0 1fr auto auto;
-}
-
-/* Clean screen is for looking at the drawing: no drafting aids over it either. */
-body.clean-screen .cad-aids {
-  display: none !important;
 }
 
 /* Tablet ------------------------------------------------------------------------------------- */
@@ -1558,24 +1620,9 @@ body.clean-screen .cad-aids {
     width: 38px;
     height: 38px;
   }
-  /* Drafting aids strip along the top of the drawing, clear of the navigation bar on the right. */
-  .cad-aids {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    right: 54px;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 0 2px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    touch-action: pan-x;
-    scrollbar-width: none;
-  }
-  .cad-aids::-webkit-scrollbar {
-    display: none;
+  /* Drafting aids button in the command line, beside the history button. */
+  .aids-btn {
+    display: inline-flex;
   }
   .cmd-line {
     min-height: 44px;
@@ -1882,7 +1929,8 @@ body.clean-screen .cad-aids {
     width: 36px;
     height: 36px;
   }
-  html.cad-ui .only-phone {
+  html.cad-ui .only-phone,
+  html.cad-ui .aids-btn {
     display: none !important;
   }
   html.cad-ui .hide-phone {
@@ -2155,7 +2203,7 @@ body.clean-screen .cad-aids {
   .app-root > .docbar,
   .app-root > .statusbar,
   .app-root > .phonebar,
-  .app-root .cad-aids {
+  .app-root .aids-btn {
     display: none !important;
   }
   html.cad-ui .app-root {
