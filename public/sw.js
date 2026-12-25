@@ -1,13 +1,18 @@
 /*
  * Offline app shell. Drawings never pass through here: they live in the
- * user's files and in the app's own IndexedDB recovery store.
+ * user's files and in the app's own IndexedDB recovery store. The one
+ * exception is a file shared to the app from another app (Android share
+ * sheet): it waits in a small cache until the page takes it.
  *
  *   page loads        network first, cached copy when offline
  *   /assets/ files    cache first (build file names carry content hashes)
  *   other own files   cached copy right away, refreshed in the background
+ *   POST share-target files shared to the app, handed to the page
  *   cross-origin      untouched
  */
 const CACHE = 'mahdicad-shell-v1';
+const SHARE_CACHE = 'mahdicad-share';
+const SHARE_PATH = '__shared';
 const SHELL = ['./', './index.html', './manifest.json', './favicon.ico', './icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -113,11 +118,67 @@ function store(req, res) {
   return res;
 }
 
+/*
+ * Files shared to MahdiCAD from another app (Android share sheet). The share
+ * target POSTs a form here; the files are kept in a small cache and the page
+ * is sent to ./?shared=<id>, where it takes them out and opens them.
+ */
+function appScope() {
+  return self.registration?.scope || `${self.location.origin}/`;
+}
+
+function isShareTarget(url) {
+  return /\/share-target\/?$/.test(url.pathname);
+}
+
+function newShareId() {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+async function handleShare(req) {
+  const scope = appScope();
+  const home = new URL('./', scope).href;
+  try {
+    const form = await req.formData();
+    const isFile = (f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function';
+    let files = form.getAll('drawing').filter(isFile);
+    if (!files.length) files = form.getAll('files').filter(isFile);
+    if (!files.length) return Response.redirect(home, 303);
+    const id = newShareId();
+    const cache = await caches.open(SHARE_CACHE);
+    // Only the newest share waits here; an earlier one that was never opened is dropped.
+    for (const key of await cache.keys()) await cache.delete(key);
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const name = file.name || `shared-${i + 1}`;
+      const key = new URL(`./${SHARE_PATH}/${id}/${i}`, scope).href;
+      await cache.put(
+        key,
+        new Response(file, {
+          headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(name) },
+        }),
+      );
+    }
+    return Response.redirect(new URL(`./?shared=${id}`, scope).href, 303);
+  } catch {
+    return Response.redirect(home, 303);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  if (req.method === 'POST' && isShareTarget(url)) {
+    event.respondWith(handleShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
   // The page's update check asks the network for the deployed index.html; never answer it from cache.
   if (url.searchParams.has('__mahdicad_check')) return;

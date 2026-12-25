@@ -37,6 +37,7 @@ import { buildRegistry } from './editor/commands/index.js';
 import { encodeDrawing, decodeDrawing, fileKind, kindExt, baseName, VERSION as NATIVE_VERSION } from './io/native.js';
 import { importDxf, exportDxf, exportDwg } from './io/dxf-client.js';
 import * as storage from './io/storage.js';
+import { takeSharedFiles } from './io/share.js';
 
 const SETTINGS_KEY = 'cad.settings';
 const THEME_KEY = 'cad.theme';
@@ -83,6 +84,8 @@ export class App {
   // Boot ------------------------------------------------------------------------
 
   async start() {
+    // The URL this page was opened with; the launch queue reports it again on a fresh launch.
+    this._openedWith = location.href;
     const shell = buildShell(this);
     this.shell = shell;
     this.root.append(shell.root);
@@ -144,14 +147,32 @@ export class App {
     // An installed app is a deliberate place to keep drawings: ask the browser not to evict them.
     if (isStandalone()) this.protectStorage();
     if (this.ownsSession) await this.restoreSession();
+    // Launch shortcuts and files shared from other apps arrive as query parameters:
+    //   ?new=1      start a blank drawing (app shortcut)
+    //   ?open=1     ask for a file to open (app shortcut)
+    //   ?library=1  open My drawings (app shortcut)
+    //   ?shared=ID  a file shared to MahdiCAD from another app (service worker)
+    //   ?sample     the built-in sample drawing
     const params = new URLSearchParams(location.search);
-    if (params.has('sample')) {
-      this.openSample();
-      // Open it once, not again on every reload.
-      params.delete('sample');
+    const launch = {
+      sample: params.has('sample'),
+      fresh: params.has('new'),
+      open: params.has('open'),
+      library: params.has('library'),
+      shared: params.get('shared'),
+    };
+    const fromLaunch = !!(launch.sample || launch.fresh || launch.open || launch.library || launch.shared);
+    if (fromLaunch) {
+      // Open each once, not again on every reload.
+      for (const k of ['sample', 'new', 'open', 'library', 'shared']) params.delete(k);
       history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
     }
+    if (launch.sample) this.openSample();
+    if (launch.fresh) this.newDrawing();
     if (!this.docs.length) this.newDrawing();
+    if (launch.library) this.myDrawingsDialog();
+    if (launch.open) this.openFilePrompt();
+    if (launch.shared) await this.openShared(launch.shared);
     // Reopen the palettes from last time (desktop only).
     if (this.dockActive && this.dockOpen.has(this.dockActive) && innerWidth >= 1024) this.showDock(this.dockActive);
 
@@ -910,6 +931,52 @@ export class App {
   }
 
   /**
+   * Ask for a file to open. A file picker only opens during a tap or click
+   * (Safari refuses it otherwise), so the "Open file" shortcut, which launches
+   * the app with ?open=1, shows this dialog instead of opening the picker by itself.
+   */
+  openFilePrompt() {
+    return openDialog({
+      title: 'Open a drawing',
+      size: 'sm',
+      body: h('p.dialog-text', 'Choose a DWG, DXF or CAD file from this device, or open a drawing saved in My drawings.'),
+      actions: [
+        {
+          label: 'My drawings',
+          onClick: () => {
+            this.myDrawingsDialog();
+            return true;
+          },
+        },
+        {
+          label: 'Open file',
+          primary: true,
+          onClick: () => {
+            this.importFile();
+            return true;
+          },
+        },
+      ],
+    });
+  }
+
+  /** Open files shared to MahdiCAD from another app (Android share sheet). */
+  async openShared(id) {
+    const files = await takeSharedFiles(id);
+    if (!files.length) {
+      toast('The shared file could not be opened. Share it again from the other app.', { kind: 'error', timeout: 7000 });
+      return;
+    }
+    for (const f of files) {
+      try {
+        await this.openBuffer(f.buffer, f.name, { source: 'device', handle: null, path: null });
+      } catch (err) {
+        this.fileError('open', err);
+      }
+    }
+  }
+
+  /**
    * Files dropped on the window open as drawings. Left to the browser, a
    * dropped file replaces the app with the file's own contents.
    */
@@ -946,9 +1013,34 @@ export class App {
     }
   }
 
-  /** Files opened with the installed app (manifest file_handlers). */
+  /** Run the action of a launch URL: an app shortcut (?new, ?open, ?library) or a shared file. */
+  handleLaunchUrl(href) {
+    let params;
+    try {
+      params = new URL(href, location.href).searchParams;
+    } catch {
+      return;
+    }
+    if (params.has('new')) this.newDrawing();
+    if (params.has('sample')) this.openSample();
+    if (params.has('library')) this.myDrawingsDialog();
+    if (params.has('open')) this.openFilePrompt();
+    const shared = params.get('shared');
+    if (shared) this.openShared(shared);
+  }
+
+  /**
+   * Files opened with the installed app (manifest file_handlers) and app
+   * shortcuts. With focus-existing, a shortcut used while the app is already
+   * open arrives here as a target URL instead of loading the page again.
+   */
   handleLaunchItems() {
     window.launchQueue?.setConsumer(async (params) => {
+      const first = !this._launchSeen;
+      this._launchSeen = true;
+      const target = params?.targetURL;
+      // A fresh launch already ran its URL in start(); later launches are shortcuts.
+      if (target && !(first && sameUrl(target, this._openedWith))) this.handleLaunchUrl(target);
       for (const handle of params?.files || []) {
         try {
           const f = await handle.getFile();
@@ -1929,6 +2021,19 @@ export function canvasPixelRatio(devicePixelRatio, phone) {
 }
 
 // Helpers ---------------------------------------------------------------------------------
+
+/** Two URLs that point at the same page and query (the hash is ignored). */
+function sameUrl(a, b) {
+  try {
+    const x = new URL(a, location.href);
+    const y = new URL(b, location.href);
+    x.hash = '';
+    y.hash = '';
+    return x.href === y.href;
+  } catch {
+    return false;
+  }
+}
 
 function newLibraryId() {
   return `lib-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

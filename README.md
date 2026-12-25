@@ -53,7 +53,11 @@ without a licence or an installation.
   delete it. Save writes back into the library entry the drawing came from.
 - **Offline and installable** — an offline app shell (service worker) plus
   IndexedDB recovery copies of open drawings; install it from the browser on
-  Android, iPhone/iPad and desktop.
+  Android, iPhone/iPad and desktop. Once installed, MahdiCAD appears in the
+  Android share sheet for DWG, DXF and CAD files, so a drawing sent in
+  WhatsApp, Telegram or Drive opens straight into the app, and a long press on
+  the app icon offers shortcuts for a new drawing, opening a file and My
+  drawings.
 - **Devices** — desktop layout, touch support (tap to pick, drag to pan, pinch
   to zoom), light and dark themes. Phones get a touch shell: AutoCAD's ribbon
   tabs as tool sheets with search and recent tools, drafting aids over the

@@ -38,16 +38,34 @@ export async function deviceOpen() {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.cad,.dwg,.dxf';
+    // Safari on iPhone and iPad only opens the picker for an input that is in the page.
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.top = '0';
+    input.style.opacity = '0';
+    input.setAttribute('aria-hidden', 'true');
+    input.tabIndex = -1;
+    const done = () => input.remove();
     input.addEventListener('change', () => {
       const file = input.files?.[0];
+      done();
       if (!file) return resolve(null);
       file.arrayBuffer().then(
         (buffer) => resolve({ name: file.name, buffer }),
         (err) => reject(err),
       );
     });
-    input.addEventListener('cancel', () => resolve(null));
-    input.click();
+    input.addEventListener('cancel', () => {
+      done();
+      resolve(null);
+    });
+    document.body.append(input);
+    try {
+      input.click();
+    } catch (err) {
+      done();
+      reject(err);
+    }
   });
 }
 
