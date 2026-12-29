@@ -81,12 +81,16 @@ without a licence or an installation.
   selection window that caught objects (switch it off under Settings ▸
   Interaction), and grips are drawn larger and caught with a fingertip on touch
   screens. Two fingers pan and pinch at any time, and when no command is
-  waiting one finger still pans the view. Zooming shows the zoom percentage
-  against the fit view for a moment; zooming out stops at the fit view (100%),
-  where the readout confirms it, and turning or resizing the window refits a
-  view that would otherwise fall below 100%. "Install app" in the app menu adds it
-  to the home screen (Android install prompt, or Share ▸ Add to Home Screen on
-  iPhone/iPad).
+  waiting one finger still pans the view. Zooming is unlimited in both
+  directions and shows the zoom percentage against the fit view for a moment;
+  zoomed far out, once the drawing shrinks below a fingertip, a locator frames
+  where it is and a **Fit drawing** button on the marker returns to the drawing
+  extents. "Install app" in the app menu adds it to the home screen or desktop
+  (Android and desktop install prompt, or Share ▸ Add to Home Screen on
+  iPhone/iPad), and a quiet, closable install reminder appears now and then
+  until the app is installed. On the touch shell a tap or quick double tap
+  selects an object; Properties opens from the selection bar (or the menu on a
+  computer).
 
 ## Quick start
 

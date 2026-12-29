@@ -207,6 +207,59 @@ describe('haptics while drawing with a finger', () => {
   });
 });
 
+describe('touch polar tracking precision', () => {
+  let t;
+  afterEach(async () => {
+    if (!t) return;
+    t.ed.cancelAll();
+    await flush();
+    t.ed.detach();
+    t = undefined;
+  });
+
+  const tapTarget = async (targetX, targetY, wobbleX = 0, wobbleY = 0, id = 1) => {
+    // A finger below the target so the offset crosshair lands on the target plus the wobble.
+    t.tap(targetX + wobbleX, targetY + wobbleY + TOUCH_AIM.offset, id);
+    await flush();
+  };
+  const allLines = () => [...t.drawing.entities.values()].filter((e) => e.type === 'line');
+
+  it('snaps 20 px fingertip wobble into exact orthogonal square sides', async () => {
+    t = setup({ osnap: false, otrack: false, polar: true, polarInc: 90, grid: false });
+    await t.type('LINE');
+    // Camera: centre (500, 400), scale 4 px per unit. Target world corners (0,0), (50,0), (50,50), (0,50).
+    await tapTarget(500, 400);
+    await tapTarget(700, 400, 0, 20, 2); // 20 px below a horizontal target
+    await tapTarget(700, 200, -20, 0, 3); // 20 px left of a vertical target
+    await tapTarget(500, 200, 0, 20, 4); // 20 px below a horizontal target
+    await t.type('');
+    const lines = allLines();
+    expect(lines).toHaveLength(3);
+    const [a, b, c] = lines;
+    expect(a).toMatchObject({ x1: 0, y1: 0, x2: 50, y2: 0 });
+    expect(b).toMatchObject({ x1: 50, y1: 0, x2: 50, y2: 50 });
+    expect(c).toMatchObject({ x1: 50, y1: 50, x2: 0, y2: 50 });
+    // Exact axes, no floating-point residue from cos(pi/2) or sin(pi).
+    expect(a.y1).toBe(0);
+    expect(a.y2).toBe(0);
+    expect(b.x1).toBe(50);
+    expect(b.x2).toBe(50);
+    expect(c.y1).toBe(50);
+    expect(c.y2).toBe(50);
+  });
+
+  it('keeps a short deliberate diagonal diagonal', async () => {
+    t = setup({ osnap: false, otrack: false, polar: true, polarInc: 90, grid: false });
+    await t.type('LINE');
+    await tapTarget(500, 400);
+    await tapTarget(524, 376, 0, 0, 2); // world (6,6), 45 degrees, 34 px long
+    await t.type('');
+    const [line] = allLines();
+    expect(line.x2).toBeCloseTo(6);
+    expect(line.y2).toBeCloseTo(6);
+  });
+});
+
 describe('larger touch grips', () => {
   let t;
   afterEach(async () => {

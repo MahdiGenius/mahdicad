@@ -15,7 +15,7 @@ import { CommandLine } from './ui/commandline.js';
 import { StatusBar } from './ui/statusbar.js';
 import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
-import { watchInstall, offerInstall, installKind, isStandalone } from './ui/install.js';
+import { watchInstall, offerInstall, installKind, isStandalone, scheduleInstallReminder } from './ui/install.js';
 import { bindViewportHeight } from './ui/viewport.js';
 import { haptic } from './ui/haptics.js';
 import { colorCss } from './core/colors.js';
@@ -200,6 +200,8 @@ export class App {
     const phone = this.isPhoneShell();
     this.cmdline.log(phone ? 'Ready. Pick a tool or type a command.' : 'Ready. Type a command, or pick a tool from the ribbon. Press F1 for help.', 'muted');
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
+    // A quiet, occasional reminder to install the app (never in the installed app).
+    scheduleInstallReminder(this);
   }
 
   fatal(message, err) {
@@ -219,9 +221,10 @@ export class App {
       selectionChanged: () => this.selectionChanged(),
       viewChanged: () => this.viewChanged(),
       viewInsets: () => this.viewInsets(),
+      locatorInsets: () => this.locatorInsets(),
       ucsLift: () => this.ucsLift(),
       commandChanged: (def) => this.commandChanged(def),
-      editEntity: (id) => this.editEntity(id),
+      editEntity: (id, source) => this.editEntity(id, source),
       chooseBlock: () => this.blocks.choose(),
       showHatchPanel: (st, onChange) => this.showHatchTab(st, onChange),
       haptic: (kind) => haptic(kind),
@@ -272,29 +275,13 @@ export class App {
     // One drawing hides the tab row on the touch shell: apply that before the fit is
     // measured, so the opening view fills the drawing area the canvas really has.
     this.shell?.doctabs?.parentElement?.classList.toggle('single', this.docs.length < 2);
-    const saved = !!(doc.view && !doc.fitPending);
-    if (saved) this.camera.state = doc.view;
-    this.editor.attach(doc);
-    if (saved) this.fitIfBelow();
+    if (doc.view && !doc.fitPending) this.camera.state = doc.view;
     else this.zoomExtentsSoon(doc);
+    this.editor.attach(doc);
     this.shell.emptyState.hidden = true;
     this.cmdline?.selbar?.refresh();
     this.refreshAll();
     this.saveSession();
-  }
-
-  /**
-   * Zooming out stops at the fit view (100%). A view that is below the fit of the
-   * current drawing and canvas (the window grew or turned, or a saved view came
-   * from before the 100% floor) is fitted to its extents so zoom-out starts at 100%.
-   */
-  fitIfBelow() {
-    const ed = this.editor;
-    if (!this.doc || !ed) return false;
-    const ref = ed._referenceScale?.();
-    if (!(ref > 0) || !(this.camera.scale > 0) || this.camera.scale >= ref * (1 - 1e-9)) return false;
-    ed.zoomExtents();
-    return true;
   }
 
   /**
@@ -663,8 +650,6 @@ export class App {
     for (const r of all) if (!session.docs.includes(r.id)) storage.recovery.delete(r.id);
     if (active) this.activate(active);
     else if (this.docs.length) this.activate(this.docs.at(-1));
-    // Views saved below the fit view come back at 100% (zoom-out never goes below it).
-    this.fitIfBelow();
   }
 
   // Files -----------------------------------------------------------------------------
@@ -1361,9 +1346,6 @@ export class App {
         const pending = this._afterSize || [];
         this._afterSize = null;
         for (const fn of pending) fn();
-        // A larger canvas (or a turn of the phone) fits more, so a view that ends up
-        // below the new 100% comes back to the fit view instead of zooming out from below it.
-        this.fitIfBelow();
       }
       this.editor.viewChanged();
       // Resizing cleared the overlay; paint it now so the next paint is not blank.
@@ -1417,6 +1399,18 @@ export class App {
     let right = nav.width ? nav.left : Infinity;
     if (cube?.width) right = Math.min(right, cube.left);
     if (right !== Infinity) ins.right = Math.max(0, wrap.right - right);
+    return ins;
+  }
+
+  /** Canvas edges the drawing locator must clear: viewInsets plus the history and suggestions above the command line. */
+  locatorInsets() {
+    const ins = this.viewInsets();
+    const wrap = this.shell.canvasWrap.getBoundingClientRect();
+    const panel = this.cmdline.el.getBoundingClientRect();
+    if (wrap.width && panel.height) {
+      const bottom = wrap.bottom - panel.top;
+      if (bottom > ins.bottom) ins.bottom = bottom;
+    }
     return ins;
   }
 
@@ -1677,7 +1671,6 @@ export class App {
     const v = this.doc?.viewStack.pop();
     if (!v) return this.cmdline.log('No previous view.', 'muted');
     this.camera.state = v;
-    this.fitIfBelow();
     this.editor.viewChanged();
   }
 
@@ -1765,7 +1758,7 @@ export class App {
     return dialogs.colorDialog(this, initial, opts);
   }
 
-  editEntity(id) {
+  editEntity(id, source = 'mouse') {
     const e = this.doc.drawing.get(id);
     if (!e) return;
     if (e.type === 'text' || e.type === 'mtext' || (e.type === 'leader' && e.text !== undefined)) {
@@ -1787,7 +1780,12 @@ export class App {
       return;
     }
     this.editor.setSelection([id]);
-    this.showDock('properties');
+    // On the phone touch shell a quick second tap while selecting picks the object
+    // (and shows the selection bar); Properties opens only from its Properties
+    // button, never on its own. A mouse double-click and the classic interface
+    // still open the palette directly.
+    const touchShell = source === 'touch' && this.isPhoneShell?.() && !this.cadUi;
+    if (!touchShell) this.showDock('properties');
   }
 
   /** In-place text editing, cancellable through the editor. */

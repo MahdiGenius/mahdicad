@@ -459,8 +459,6 @@ describe('Pan tool on touch screens', () => {
   };
 
   it('does not jump when one finger of a pinch lifts and the other keeps moving', async () => {
-    // Large extents: the interim zoom-out stays above the 100% fit floor.
-    add({ type: 'line', x1: -500, y1: 0, x2: 1500, y2: 0 });
     await t.type('PAN');
     touch('pointerdown', 1, 300, 300);
     touch('pointermove', 1, 310, 300);
@@ -480,8 +478,6 @@ describe('Pan tool on touch screens', () => {
   });
 
   it('survives a cancelled finger during the pinch', async () => {
-    // Large extents: the interim zoom-out stays above the 100% fit floor.
-    add({ type: 'line', x1: -500, y1: 0, x2: 1500, y2: 0 });
     await t.type('PAN');
     touch('pointerdown', 1, 300, 300);
     touch('pointerdown', 2, 500, 300);
@@ -556,15 +552,31 @@ describe('Touch precision crosshair', () => {
     expect(t.ed.lastPoint).toEqual({ x: 20, y: 10 });
   });
 
-  it('flips the crosshair below the finger near the top edge', async () => {
+  it('clamps the crosshair at the top edge instead of flipping below the finger', async () => {
     await t.type('LINE');
     touchAt('pointerdown', 1, 300, 30);
-    expect(t.ed.aim).toMatchObject({ sx: 300, sy: 30 + TOUCH_AIM.offset });
+    expect(t.ed.aim).toMatchObject({ sx: 300, sy: 0, finger: { sx: 300, sy: 30 } });
     touchAt('pointerup', 1, 300, 30);
     await flush();
-    const want = t.ed.camera.toWorld(300, 30 + TOUCH_AIM.offset);
+    const want = t.ed.camera.toWorld(300, 0);
     expect(t.ed.lastPoint.x).toBeCloseTo(want.x);
     expect(t.ed.lastPoint.y).toBeCloseTo(want.y);
+  });
+
+  it('passes the touch source when a double tap opens an object, and mouse for a double click', async () => {
+    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    const calls = [];
+    t.ed.ui.editEntity = (id, source) => calls.push([id, source]);
+    const s = t.ed.camera.toScreen(5, 0);
+    tapAt(s.x, s.y, 1);
+    t.ed.el.dispatchEvent(new MouseEvent('dblclick', { clientX: s.x, clientY: s.y, button: 0, bubbles: true }));
+    expect(calls).toEqual([[1, 'touch']]);
+
+    t.ed.clearSelection();
+    calls.length = 0;
+    await click(5, 0);
+    mouse('dblclick', 5, 0);
+    expect(calls).toEqual([[1, 'mouse']]);
   });
 
   it('lets two fingers pan while a command waits for a point, without placing one', async () => {

@@ -21,10 +21,11 @@ import { transformEntity } from '../core/geom/index.js';
 import {
   ZOOM_HUD_MS,
   ZOOM_HUD_FADE_MS,
-  clampedZoomScale,
   fitBoxFor,
   fitScaleFor,
   formatZoomPercent,
+  inLocator,
+  locatorFor,
   zoomPercent,
 } from './viewfeedback.js';
 
@@ -40,12 +41,19 @@ const DOUBLE_CLICK_MS = 500;
 const TOUCH_HIT_PX = 18;
 // Object snap and tracking get a fingertip-sized window on touch screens.
 const TOUCH_SNAP_PX = 24;
-const TOUCH_TRACK_PX = 14;
+const TOUCH_TRACK_PX = 24;
+
+/** cos/sin of an angle with exact axes: cos(pi/2) and sin(pi) are zero, not 6e-17. */
+function unitAt(angle) {
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  return { ux: Math.abs(c) < 1e-12 ? 0 : c, uy: Math.abs(s) < 1e-12 ? 0 : s };
+}
 /**
- * Touch precision crosshair: the crosshair sits this far above the finger
- * (below it when the touch starts near the top edge), and a magnifier (loupe)
- * of this radius and zoom shows the drawing under it. The side is chosen once
- * per touch, so sliding across the canvas never makes the crosshair jump.
+ * Touch precision crosshair: the crosshair sits this far above the finger and
+ * a magnifier (loupe) of this radius and zoom shows the drawing under it. It
+ * always aims on the same side of the finger, clamping at the top edge instead
+ * of flipping below, so a shape drawn across that edge never gets skewed.
  */
 export const TOUCH_AIM = Object.freeze({ offset: 68, radius: 36, zoom: 2 });
 /**
@@ -118,7 +126,7 @@ export class Editor {
     this.aim = null;
     this._overlayRaf = 0;
     this._hoverTimer = 0;
-    // Zoom readout and the fit floor that stops zooming out at 100% (see viewfeedback.js).
+    // Zoom readout and drawing locator (see viewfeedback.js).
     this._extCache = null;
     this._zoomHud = null;
     this._zoomHudTimer = 0;
@@ -716,7 +724,10 @@ export class Editor {
 
   /** Unit vector from base toward the cursor (respecting locks), or null. */
   _direction(base) {
-    if (this.angleLock !== null) return { x: Math.cos(this.angleLock), y: Math.sin(this.angleLock) };
+    if (this.angleLock !== null) {
+      const { ux, uy } = unitAt(this.angleLock);
+      return { x: ux, y: uy };
+    }
     const dx = this.cursor.fx - base.x,
       dy = this.cursor.fy - base.y;
     const l = Math.hypot(dx, dy);
@@ -766,6 +777,10 @@ export class Editor {
     this.el.focus({ preventScroll: true });
     const { sx, sy } = this._pos(e);
     const p = { sx, sy, type: e.pointerType, sx0: sx, sy0: sy, t: performance.now(), button: e.button };
+    // Pressing the "Fit drawing" marker is a tap to fit, not a pick; a drag or a
+    // second finger (pinch) cancels it, so the marker never blocks zooming out.
+    // The Pan tool ignores the marker and pans from anywhere.
+    if (e.button === 0 && !this.gesture && !this.panTool && inLocator(this._locator(), sx, sy)) p.locatorPress = true;
     this.pointers.set(e.pointerId, p);
     try {
       this.el.setPointerCapture(e.pointerId);
@@ -777,6 +792,10 @@ export class Editor {
       return;
     }
     if (this.gesture) return;
+    if (p.locatorPress) {
+      e.preventDefault();
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && this.panTool)) {
       e.preventDefault();
       this.panning = { sx, sy, moved: false, id: e.pointerId, mid: e.button === 1 };
@@ -815,10 +834,11 @@ export class Editor {
   }
 
   _startAim(id, sx, sy) {
-    // A touch near the top edge aims below the finger so the crosshair stays on
-    // screen; anywhere else it aims above, clear of the fingertip.
-    const above = sy - TOUCH_AIM.offset >= 0;
-    this.aim = { id, finger: { sx, sy }, offset: above ? -TOUCH_AIM.offset : TOUCH_AIM.offset, sx, sy };
+    // The crosshair always sits the same distance above the finger, so every tap
+    // maps to a point the same way (a tap near the top edge clamps to the top
+    // instead of flipping to the other side, which would skew a shape drawn
+    // across that line). The loupe slides inward at the edges to stay visible.
+    this.aim = { id, finger: { sx, sy }, offset: -TOUCH_AIM.offset, sx, sy };
     // Each new touch feels the first snap point it catches, even one the last touch used.
     this._snapBuzzed = null;
     this._moveAim(sx, sy);
@@ -976,6 +996,18 @@ export class Editor {
       p.sx = sx;
       p.sy = sy;
     }
+    // Sliding off the fit marker turns the press into a cancelled tap; pinching
+    // (a second finger) has already cleared the flag in _startGesture. A finger
+    // that slides off with nothing to aim at carries on as a pan from the press.
+    if (p?.locatorPress) {
+      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) return;
+      delete p.locatorPress;
+      if (e.pointerType === 'touch' && !this._canAim()) p.maybePan = true;
+      else {
+        p.panned = true;
+        return;
+      }
+    }
     if (this.gesture) {
       this._updateGesture();
       return;
@@ -1035,6 +1067,12 @@ export class Editor {
     }
     if (!p) return;
     const { sx, sy } = this._pos(e);
+    // A tap on the "Fit drawing" marker returns to the drawing extents.
+    if (p.locatorPress) {
+      delete p.locatorPress;
+      if (Math.hypot(sx - p.sx0, sy - p.sy0) <= DRAG_PX) this.zoomExtents();
+      return;
+    }
     if (e.pointerType === 'touch') {
       if (this.aim && this.aim.id === e.pointerId) {
         this._moveAim(sx, sy);
@@ -1099,6 +1137,7 @@ export class Editor {
     this.aim = null;
     for (const p of pts) {
       p.panned = true;
+      delete p.locatorPress;
       p.lx = p.sx;
       p.ly = p.sy;
     }
@@ -1113,9 +1152,7 @@ export class Editor {
       d = dist(pts);
     const g = this.gesture;
     this.camera.panBy(m.sx - g.mid.sx, m.sy - g.mid.sy);
-    // Pinching in zooms out, but never below the fit view (100%): at the floor the
-    // readout confirms "Zoom 100%" while the fingers keep panning.
-    if (g.dist > 0 && d > 0 && this._zoomAt(m.sx, m.sy, d / g.dist) === 'floor') this._zoomFeedback(true);
+    if (g.dist > 0 && d > 0) this.camera.zoomAt(m.sx, m.sy, d / g.dist);
     g.mid = m;
     g.dist = d;
     this.viewChanged();
@@ -1143,8 +1180,7 @@ export class Editor {
       // A macOS step is tiny: zoom about as much as a line-mode notch, at most four per event.
       if (macWheel) dy = Math.sign(dy) * Math.min(Math.abs(dy) / MAC_WHEEL_STEP, 4) * 48;
       const k = e.ctrlKey ? 0.01 : 0.0018;
-      // Rolling out stops at the fit view (100%), where the readout confirms the floor.
-      if (this._zoomAt(sx, sy, Math.exp(-dy * k)) === 'floor') this._zoomFeedback(true);
+      this.camera.zoomAt(sx, sy, Math.exp(-dy * k));
     }
     this.viewChanged();
     this._updateCursor(sx, sy);
@@ -1158,7 +1194,11 @@ export class Editor {
     else if (this.request || this.active) return;
     const w = this.camera.toWorld(sx, sy);
     const hit = this._pick(w.x, w.y);
-    if (hit) this.ui.editEntity?.(hit.id);
+    if (!hit) return;
+    // The phone touch shell must not pop Properties open on a quick second tap
+    // while selecting; pass where the double tap came from so the app can tell.
+    const source = e.pointerType ? e.pointerType : this.lastPointerType;
+    this.ui.editEntity?.(hit.id, source === 'touch' ? 'touch' : 'mouse');
   }
 
   // Cursor, snaps and tracking -------------------------------------------------
@@ -1249,15 +1289,15 @@ export class Editor {
   _track(base, x, y) {
     const st = this.settings;
     const cam = this.camera;
-    const tolPx = this.lastPointerType === 'touch' ? Math.max(8, TOUCH_TRACK_PX) : 8;
+    const touch = this.lastPointerType === 'touch';
+    const tolPx = touch ? TOUCH_TRACK_PX : 8;
     let best = null;
     if (base) {
       const dx = x - base.x,
         dy = y - base.y;
       const len = Math.hypot(dx, dy);
       if (this.angleLock !== null) {
-        const ux = Math.cos(this.angleLock),
-          uy = Math.sin(this.angleLock);
+        const { ux, uy } = unitAt(this.angleLock);
         const t = dx * ux + dy * uy;
         this._trackLine(base, ux, uy);
         return { x: base.x + ux * t, y: base.y + uy * t };
@@ -1271,11 +1311,13 @@ export class Editor {
         const ang = Math.atan2(dy, dx);
         const k = Math.round(ang / inc);
         const a = k * inc;
-        const ux = Math.cos(a),
-          uy = Math.sin(a);
+        const { ux, uy } = unitAt(a);
         const t = dx * ux + dy * uy;
         const off = Math.abs(-uy * dx + ux * dy) * cam.scale;
-        if (t > 0 && off < tolPx) best = { x: base.x + ux * t, y: base.y + uy * t, line: [base, ux, uy], angle: a, dist: t };
+        // A fingertip wobbles; catch near-axis corners from farther away, but keep
+        // the window proportional on short segments so deliberate diagonals stay.
+        const ptol = touch ? Math.min(TOUCH_TRACK_PX, Math.max(8, len * cam.scale * 0.5)) : 8;
+        if (t > 0 && off < ptol) best = { x: base.x + ux * t, y: base.y + uy * t, line: [base, ux, uy], angle: a, dist: t };
       }
     }
     // Object snap tracking: align with acquired points horizontally or vertically.
@@ -1291,7 +1333,14 @@ export class Editor {
       if (base && st.polar && !extOnly) {
         const inc = ((st.polarInc || 90) * Math.PI) / 180;
         if (Math.abs(inc - Math.PI / 2) > 1e-9) {
-          for (const p of this.acquired) for (let a = inc; a < Math.PI - 1e-9; a += inc) if (Math.abs(a - Math.PI / 2) > 1e-9) lines.push({ p, ux: Math.cos(a), uy: Math.sin(a) });
+          for (const p of this.acquired) {
+            for (let a = inc; a < Math.PI - 1e-9; a += inc) {
+              if (Math.abs(a - Math.PI / 2) > 1e-9) {
+                const { ux, uy } = unitAt(a);
+                lines.push({ p, ux, uy });
+              }
+            }
+          }
         }
       }
       const near = [];
@@ -1504,8 +1553,8 @@ export class Editor {
 
   /**
    * Visible drawing extents [minX, minY, maxX, maxY], or null when empty. Cached
-   * per drawing revision (edits and layer changes bump it): the zoom readout and
-   * the 100% floor ask for it on every frame of a pinch.
+   * per drawing revision (edits and layer changes bump it): the locator and zoom
+   * readout ask for it on every frame of a pinch.
    */
   _extents() {
     const doc = this.doc;
@@ -1583,6 +1632,12 @@ export class Editor {
     this._zoomHud = null;
   }
 
+  /** Where the "Fit drawing" marker goes right now, or null while the drawing is big on screen. */
+  _locator() {
+    const ins = this.ui.locatorInsets?.() ?? this.ui.viewInsets?.() ?? null;
+    return locatorFor(this._extents(), this.camera, ins);
+  }
+
   /** Fit a box into the view, clear of the docked command line, ViewCube and navigation bar (ui.viewInsets). */
   fitView(x0, y0, x1, y1, margin) {
     const c = this.camera;
@@ -1595,38 +1650,8 @@ export class Editor {
     c.cy = (y0 + y1) / 2 + (ins.top - ins.bottom) / (2 * c.scale);
   }
 
-  /**
-   * Zoom about (sx, sy) by `factor`, stopping at the fit view (100%). Returns
-   * 'zoomed' when the scale changed, 'floor' when a zoom-out was held at the fit
-   * scale (the readout then confirms 100%) and 'same' for a no-op at a camera limit.
-   */
-  _zoomAt(sx, sy, factor) {
-    const cam = this.camera;
-    const before = cam.scale;
-    if (!(factor > 0) || factor === 1) return 'same';
-    const target = clampedZoomScale(before, factor, this._referenceScale());
-    if (!(target > 0) || target === before) return factor < 1 ? 'floor' : 'same';
-    cam.zoomAt(sx, sy, target / before);
-    return cam.scale === before ? 'same' : 'zoomed';
-  }
-
   zoomBy(factor) {
-    // Zooming out from the centre stops at 100%; the readout confirms the floor.
-    if (this._zoomAt(this.camera.width / 2, this.camera.height / 2, factor) === 'floor') this._zoomFeedback(true);
-    this.viewChanged();
-  }
-
-  /** ZOOM Window: fit the picked box, stopping zoom-out at the fit view (100%) like every other zoom. */
-  zoomWindow(x0, y0, x1, y1) {
-    const cam = this.camera;
-    const before = cam.scale;
-    cam.fit(x0, y0, x1, y1, 8);
-    const ref = this._referenceScale();
-    const floor = ref > 0 ? Math.min(before, ref) : 0;
-    if (floor > 0 && cam.scale < floor) {
-      cam.zoomAt(cam.width / 2, cam.height / 2, floor / cam.scale);
-      this._zoomFeedback(true);
-    }
+    this.camera.zoomAt(this.camera.width / 2, this.camera.height / 2, factor);
     this.viewChanged();
   }
 
@@ -1657,8 +1682,12 @@ export class Editor {
     const fs = cam.toScreen(c.fx, c.fy);
     const touch = this.lastPointerType === 'touch';
     const cursorPos = c.inside || touch ? (wantsPoint ? { sx: fs.x, sy: fs.y } : { sx: c.sx, sy: c.sy }) : null;
+    // When zooming far out leaves the drawing tinier on screen than a fingertip,
+    // a marker frames where it is and offers a one-tap "Fit drawing" pill.
+    const loc = this._locator();
+    if (loc) loc.hover = !touch && c.inside && inLocator(loc, c.sx, c.sy);
     const state = {
-      cursor: cursorPos,
+      cursor: loc?.hover ? null : cursorPos,
       cursorStyle: wantsPoint ? 'cross' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
       crossSize: wantsPoint ? 40 : 18,
       pickbox: st.pickbox,
@@ -1745,6 +1774,7 @@ export class Editor {
       };
       this.renderer.refresh?.(stamp);
     }
+    if (loc) state.locator = loc;
     const now = typeof stamp === 'number' ? stamp : performance.now();
     const hud = this._zoomHud;
     if (hud && now < hud.until) {
@@ -1756,6 +1786,8 @@ export class Editor {
         alpha: Math.min(1, (hud.until - now) / ZOOM_HUD_FADE_MS),
       };
     }
+    // A pointer cursor over the locator replaces the drawn crosshair, which stays hidden.
+    this.el.style.cursor = loc?.hover ? 'pointer' : '';
     this.overlay.draw(state);
   }
 

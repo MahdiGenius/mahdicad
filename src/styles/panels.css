@@ -823,3 +823,115 @@ body > .welcome-notice {
     width: min(360px, calc(100% - 100px));
   }
 }
+
+/* Install reminder ------------------------------------------------------------------------- */
+
+.install-hint {
+  /* Same corner as the welcome note, which always goes first. */
+  position: absolute;
+  left: 12px;
+  top: 42px;
+  z-index: 900;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(380px, calc(100% - 32px));
+  padding: 12px 8px 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.install-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.install-hint-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-hint-body h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.install-hint-body p {
+  font-size: var(--fs-sm);
+  color: var(--fg-muted);
+}
+
+.install-hint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.install-hint-close {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+body > .install-hint {
+  position: fixed;
+}
+
+@media (min-width: 600px) and (max-width: 1023px) {
+  .workspace.dock-open .install-hint {
+    width: min(380px, calc(100% - var(--dock-w, 0px) - 32px));
+  }
+}
+
+@media (max-width: 599px) {
+  .install-hint {
+    left: 8px;
+    /* Clear of the navigation bar. */
+    right: 62px;
+    width: auto;
+    top: 8px;
+  }
+}
+
+@media (min-width: 600px) and (min-height: 561px) and (pointer: coarse) and (max-width: 1600px) {
+  html:not(.cad-ui) .install-hint {
+    left: 12px;
+    right: auto;
+    top: 12px;
+    width: min(400px, calc(100% - 32px));
+  }
+  html:not(.cad-ui) .workspace.dock-open .install-hint {
+    width: min(400px, calc(100% - 32px));
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+  .install-hint {
+    left: 8px;
+    right: auto;
+    top: 8px;
+    width: min(360px, calc(100% - 88px));
+  }
+  .workspace.dock-open .install-hint {
+    width: min(360px, calc(100% - var(--dock-w, 0px) - 32px));
+  }
+}
+
+@media (max-width: 599px), (pointer: coarse) and (max-width: 1600px) {
+  html.cad-ui .install-hint {
+    left: 12px;
+    right: auto;
+    top: 42px;
+    width: min(360px, calc(100% - 100px));
+  }
+}
