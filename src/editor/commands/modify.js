@@ -168,7 +168,8 @@ export const ROTATE = {
         base,
         default: ed.lastRotation ?? 0,
         options: opts('Copy', 'Reference'),
-        onMove: (p) => ed.renderer.setDragMatrix(M.rotate(angleOf(base, p), base.x, base.y)),
+        touchRelativeAngle: true,
+        onMove: (p) => ed.renderer.setDragMatrix(M.rotate(ed.angleFromPoint(base, p), base.x, base.y)),
       });
       ed.renderer.setDragMatrix(null);
       if (a === null) return;
@@ -215,7 +216,7 @@ export const SCALE = {
         default: ed.lastScale ?? 1,
         factor: true,
         options: opts('Copy', 'Reference'),
-        onMove: (p) => ed.renderer.setDragMatrix(M.scale(Math.max(1e-9, dist(base, p)), base.x, base.y)),
+        onMove: (p) => ed.renderer.setDragMatrix(M.scale(Math.max(1e-9, ed.factorFromPoint(base, p)), base.x, base.y)),
       });
       ed.renderer.setDragMatrix(null);
       if (k === null) return;

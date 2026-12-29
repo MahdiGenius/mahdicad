@@ -17,7 +17,7 @@ import { gripsOf, applyGrip } from './grips.js';
 import { parsePointInput, matchOption, parseNumber } from './input.js';
 import { baseProps } from '../core/schema.js';
 import { formatLinear, formatAngle, formatDirection, parseAngle } from '../core/units.js';
-import { transformEntity } from '../core/geom/index.js';
+import { transformEntity, endpoints, centers } from '../core/geom/index.js';
 import {
   ZOOM_HUD_MS,
   ZOOM_HUD_FADE_MS,
@@ -40,8 +40,14 @@ const DRAG_PX = 5;
 const DOUBLE_CLICK_MS = 500;
 const TOUCH_HIT_PX = 18;
 // Object snap and tracking get a fingertip-sized window on touch screens.
-const TOUCH_SNAP_PX = 24;
+const TOUCH_SNAP_PX = 28;
 const TOUCH_TRACK_PX = 24;
+// Alignment magnet: while a segment is being drawn, the point resists at the
+// x of an existing endpoint (or centre) and at its y, so a corner lands exactly
+// where two lines meet instead of drifting past it. Wider than the snap
+// aperture on a mouse too, because aligning is easier than hitting a point.
+const MAGNET_TOUCH_PX = 28;
+const MAGNET_MOUSE_PX = 14;
 
 /** cos/sin of an angle with exact axes: cos(pi/2) and sin(pi) are zero, not 6e-17. */
 function unitAt(angle) {
@@ -452,28 +458,83 @@ export class Editor {
     const plain = opts.factor && Number.isFinite(def);
     const shown = plain ? String(+def.toPrecision(10)) : formatLinear(def, this.header);
     const label = def !== undefined ? `${prompt} <${shown}>` : prompt;
-    const r = await this._ask('distance', label, opts);
+    const pending = this._ask('distance', label, opts);
+    const req = this.request;
+    const r = await pending;
     if (r === null) return def ?? null;
     if (typeof r === 'number' || r?.option) return r;
-    if (opts.base) return Math.hypot(r.x - opts.base.x, r.y - opts.base.y);
-    const q = await this._ask('distance', 'Second point', { ...opts, base: r });
+    if (opts.base) {
+      return opts.factor ? this._factorWithAnchor(opts.base, r, req?._touchAnchor) : Math.hypot(r.x - opts.base.x, r.y - opts.base.y);
+    }
+    const pending2 = this._ask('distance', 'Second point', { ...opts, base: r });
+    const req2 = this.request;
+    const q = await pending2;
     if (q === null) return def ?? null;
     if (typeof q === 'number' || q?.option) return q;
-    return Math.hypot(q.x - r.x, q.y - r.y);
+    return opts.factor ? this._factorWithAnchor(r, q, req2?._touchAnchor) : Math.hypot(q.x - r.x, q.y - r.y);
   }
 
   /** Ask for an angle in radians: typed (degrees by default) or picked from base. */
   async getAngle(prompt, opts = {}) {
     const def = opts.default;
     const label = def !== undefined ? `${prompt} <${formatAngle(def, this.header)}>` : prompt;
-    const r = await this._ask('angle', label, opts);
+    const pending = this._ask('angle', label, opts);
+    const req = this.request;
+    const r = await pending;
     if (r === null) return def ?? null;
     if (typeof r === 'number' || r?.option) return r;
-    if (opts.base) return Math.atan2(r.y - opts.base.y, r.x - opts.base.x);
-    const q = await this._ask('angle', 'Second point', { ...opts, base: r });
+    if (opts.base) {
+      const a = Math.atan2(r.y - opts.base.y, r.x - opts.base.x);
+      // A touch drag rotates relative to where the finger landed: the aiming
+      // crosshair sits above the finger, so its absolute angle from the base
+      // would jump toward straight-up the moment the drag starts.
+      if (opts.touchRelativeAngle && req && req._touchAngleAnchor !== undefined) {
+        const d = a - req._touchAngleAnchor;
+        return Math.atan2(Math.sin(d), Math.cos(d));
+      }
+      return a;
+    }
+    const pending2 = this._ask('angle', 'Second point', { ...opts, base: r });
+    const req2 = this.request;
+    const q = await pending2;
     if (q === null) return def ?? null;
     if (typeof q === 'number' || q?.option) return q;
-    return Math.atan2(q.y - r.y, q.x - r.x);
+    const a2 = Math.atan2(q.y - r.y, q.x - r.x);
+    if (opts.touchRelativeAngle && req2 && req2._touchAngleAnchor !== undefined) {
+      const d = a2 - req2._touchAngleAnchor;
+      return Math.atan2(Math.sin(d), Math.cos(d));
+    }
+    return a2;
+  }
+
+  /**
+   * Scale factor for a point picked from `base`. With a mouse this is the
+   * distance itself (AutoCAD's rule: a point 2 units away scales by 2). A
+   * touch drag instead measures against the distance where the finger landed:
+   * the aiming crosshair floats above the fingertip, so the absolute distance
+   * starts tens of drawing units out and the object explodes in size.
+   */
+  _factorWithAnchor(base, p, anchor) {
+    const d = Math.hypot(p.x - base.x, p.y - base.y);
+    if (anchor === undefined) return d;
+    // A landing essentially on the base point leaves no usable distance to
+    // measure against; fall back to half the aiming offset in world units.
+    const aimDist = TOUCH_AIM.offset / this.camera.scale;
+    const denom = anchor >= aimDist * 0.05 ? anchor : aimDist * 0.5;
+    return d / denom;
+  }
+
+  factorFromPoint(base, p) {
+    return this._factorWithAnchor(base, p, this.request?._touchAnchor);
+  }
+
+  /** Angle from `base` to `p`, relative to a touch drag's landing angle when one was recorded. */
+  angleFromPoint(base, p) {
+    const a = Math.atan2(p.y - base.y, p.x - base.x);
+    const anchor = this.request?._touchAngleAnchor;
+    if (anchor === undefined) return a;
+    const d = a - anchor;
+    return Math.atan2(Math.sin(d), Math.cos(d));
   }
 
   /** Ask for a keyword; returns its value or the default on Enter. */
@@ -1258,6 +1319,27 @@ export class Editor {
         fx = t.x;
         fy = t.y;
       }
+      // Alignment magnet: resist at the x (or y) of an existing endpoint, so
+      // the new segment meets the old geometry squarely. A snap override or a
+      // typed angle lock asks for something specific: leave those alone.
+      if (!snapped && base && !r.opts.noSnap && !this.snapOverride && this.angleLock === null && (st.osnap || st.otrack || st.polar || st.ortho)) {
+        const m = this._magnet(base, fx, fy);
+        if (m) {
+          fx = m.x;
+          fy = m.y;
+          this.snap = { x: fx, y: fy, mode: 'int', tracked: true };
+          if (m.lockX !== null) this._trackLine({ x: m.lockX, y: fy }, 0, 1);
+          if (m.lockY !== null) this._trackLine({ x: fx, y: m.lockY }, 1, 0);
+        }
+      }
+      // First touch aim of a factor/relative-angle request anchors the drag:
+      // later points are measured against where the finger landed. The raw aim
+      // point (w), not the snapped/aligned fx,fy: landing near the base point
+      // itself would otherwise snap onto it and anchor the drag at zero.
+      if (base && this.aim) {
+        if (r.opts.factor && r._touchAnchor === undefined) r._touchAnchor = Math.hypot(w.x - base.x, w.y - base.y);
+        if (r.opts.touchRelativeAngle && r._touchAngleAnchor === undefined) r._touchAngleAnchor = Math.atan2(w.y - base.y, w.x - base.x);
+      }
     } else {
       this._idleHover(w.x, w.y, sx, sy);
     }
@@ -1290,7 +1372,7 @@ export class Editor {
     const st = this.settings;
     const cam = this.camera;
     const touch = this.lastPointerType === 'touch';
-    const tolPx = touch ? TOUCH_TRACK_PX : 8;
+    const tolPx = touch ? TOUCH_TRACK_PX : 12;
     let best = null;
     if (base) {
       const dx = x - base.x,
@@ -1316,7 +1398,7 @@ export class Editor {
         const off = Math.abs(-uy * dx + ux * dy) * cam.scale;
         // A fingertip wobbles; catch near-axis corners from farther away, but keep
         // the window proportional on short segments so deliberate diagonals stay.
-        const ptol = touch ? Math.min(TOUCH_TRACK_PX, Math.max(8, len * cam.scale * 0.5)) : 8;
+        const ptol = touch ? Math.min(TOUCH_TRACK_PX, Math.max(8, len * cam.scale * 0.5)) : Math.min(12, Math.max(6, len * cam.scale * 0.5));
         if (t > 0 && off < ptol) best = { x: base.x + ux * t, y: base.y + uy * t, line: [base, ux, uy], angle: a, dist: t };
       }
     }
@@ -1382,6 +1464,55 @@ export class Editor {
     }
     this.trackLabel = null;
     return { x, y };
+  }
+
+  /**
+   * Alignment magnet for the point being placed from `base`: the x of the
+   * nearest existing endpoint/centre within reach locks the x, its y locks
+   * the y. Locking both (or one axis plus polar tracking from the base) lands
+   * the point exactly where the two lines cross, with no drift past it.
+   */
+  _magnet(base, x, y) {
+    const cam = this.camera;
+    const tolPx = this.lastPointerType === 'touch' ? MAGNET_TOUCH_PX : MAGNET_MOUSE_PX;
+    // Only once the segment is underway: at the base itself the magnet would
+    // pin a finger that is just starting to drag.
+    if (Math.hypot(x - base.x, y - base.y) * cam.scale <= tolPx) return null;
+    const tolW = tolPx / cam.scale;
+    const [vx0, vy0, vx1, vy1] = cam.bounds();
+    const idx = this.doc.index;
+    const ids = new Set([...idx.search(x - tolW, vy0, x + tolW, vy1, true), ...idx.search(vx0, y - tolW, vx1, y + tolW, true)]);
+    if (!ids.size || ids.size > 2000) return null;
+    let lockX = null,
+      lockY = null,
+      bestX = Infinity,
+      bestY = Infinity;
+    const consider = (p) => {
+      if (p.x === base.x && p.y === base.y) return;
+      const dx = Math.abs(p.x - x) * cam.scale;
+      if (dx < tolPx && dx < bestX) {
+        bestX = dx;
+        lockX = p.x;
+      }
+      const dy = Math.abs(p.y - y) * cam.scale;
+      if (dy < tolPx && dy < bestY) {
+        bestY = dy;
+        lockY = p.y;
+      }
+    };
+    for (const id of ids) {
+      const ent = this.drawing.get(id);
+      if (!ent || !this.drawing.layerVisible(ent.layer)) continue;
+      if (ent.type === 'insert' || ent.type === 'text' || ent.type === 'mtext' || ent.type === 'dimension') continue;
+      try {
+        for (const p of endpoints(ent)) consider(p);
+        if (ent.type === 'circle' || ent.type === 'arc' || ent.type === 'ellipse') for (const p of centers(ent)) consider(p);
+      } catch {
+        /* odd entity: no magnet points from it */
+      }
+    }
+    if (lockX === null && lockY === null) return null;
+    return { x: lockX ?? x, y: lockY ?? y, lockX, lockY };
   }
 
   _trackLine(p, ux, uy) {
@@ -1734,8 +1865,9 @@ export class Editor {
         const d = Math.hypot(c.fx - r.opts.base.x, c.fy - r.opts.base.y);
         const a = Math.atan2(c.fy - r.opts.base.y, c.fx - r.opts.base.x);
         if (d * cam.scale > 20) {
-          // A scale factor reads as a plain number, not a length.
-          const text = r.opts.factor ? String(+d.toPrecision(4)) : formatLinear(d, this.header);
+          // A scale factor reads as a plain number, not a length (relative to the touch landing point when there is one).
+          const shown = r.opts.factor ? this._factorWithAnchor(r.opts.base, { x: c.fx, y: c.fy }, r._touchAnchor) : d;
+          const text = r.opts.factor ? String(+shown.toPrecision(4)) : formatLinear(d, this.header);
           // With a finger aiming, the angle readout moves clear of the loupe.
           const ao = this.aim ? TOUCH_AIM.radius + 12 : 18;
           state.readouts.push({ sx: (b.x + fs.x) / 2, sy: (b.y + fs.y) / 2 - 14, text });
@@ -1926,11 +2058,21 @@ async function gripEdit(ed, grip, fromPointer) {
         continue;
       }
       ed.renderer.setHidden(new Set());
-      const ask = { base, options, onMove: (p) => ed.renderer.setDragMatrix(matrixFor(p)) };
+      // Touch previews measure scale/rotation from where the finger landed,
+      // matching the values getDistance/getAngle settle on when the point lands.
+      const previewFor = (p) => {
+        if (m === 'rotate') {
+          const a = ed.angleFromPoint(base, p);
+          return matrixFor({ x: base.x + Math.cos(a), y: base.y + Math.sin(a) });
+        }
+        if (m === 'scale') return matrixFor({ x: base.x + ed.factorFromPoint(base, p), y: base.y });
+        return matrixFor(p);
+      };
+      const ask = { base, options, onMove: (p) => ed.renderer.setDragMatrix(previewFor(p)) };
       const prompt = `${label} (Space for next mode)`;
       let r;
       if (m === 'rotate') {
-        r = await ed.getAngle(prompt, ask);
+        r = await ed.getAngle(prompt, { ...ask, touchRelativeAngle: true });
         if (typeof r === 'number') r = { x: base.x + Math.cos(r), y: base.y + Math.sin(r) };
       } else if (m === 'scale') {
         r = await ed.getDistance(prompt, { ...ask, factor: true });
