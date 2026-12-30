@@ -6,7 +6,6 @@
  * Until a font arrives — or for code points it lacks — layout falls back to
  * the single-stroke glyphs in font.js.
  */
-import { parse as parseFont } from 'opentype.js';
 
 function flattenPath(path, scale) {
   const rings = [];
@@ -76,6 +75,7 @@ export function createOutlineFont(url, scaleOf) {
 
   async function install(buffer) {
     try {
+      const { parse: parseFont } = await import('opentype.js');
       font = parseFont(buffer);
       scale = scaleOf(font);
       cache.clear();
