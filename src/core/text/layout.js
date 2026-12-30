@@ -12,15 +12,21 @@
  */
 import {
   ADVANCES,
+  ARABIC_DUAL,
+  ARABIC_RIGHT,
   COORDS,
   DESCENDER,
   GLYPH_STROKES,
+  LAM_ALEF_FINAL,
+  LAM_ALEF_ISOL,
   MONO_ADVANCE,
   MONO_SCALE,
   MONO_SHIFT,
   SPACE_GLYPH,
   STROKE_STARTS,
+  arabForm,
   glyphIndex,
+  isArabicFormCp,
 } from './font.js';
 
 /** Baseline-to-baseline distance of mtext lines, in text heights. */
@@ -47,22 +53,114 @@ export function decodeSpecial(str) {
   });
 }
 
-/** Code point at index i of s, joining surrogate pairs (the caller skips the low half). */
-function codeAt(s, i) {
-  const c = s.charCodeAt(i);
-  if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
-    const lo = s.charCodeAt(i + 1);
-    if (lo >= 0xdc00 && lo < 0xe000) return ((c - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
+// Arabic shaping -------------------------------------------------------------
+// Arabic letters join into contextual forms and read right to left. Shaping
+// turns a logical string into the visual sequence of glyph code points the
+// pen walks left to right: Arabic runs are reversed with each letter replaced
+// by its positional form, lam-alef becomes one ligature glyph, and combining
+// marks keep zero advance (emit anchors them over the previous glyph). The
+// paragraph direction follows the first strong character, like real bidi:
+// a leading Arabic letter makes the whole line right-to-left.
+
+const AR_DUAL = new Set(ARABIC_DUAL);
+const AR_RIGHT = new Set(ARABIC_RIGHT);
+const AR_TATWEEL = 0x0640;
+const AR_ALEF = new Set([0x0627, 0x0622, 0x0623, 0x0625]);
+const isArMark = (cp) => (cp >= 0x064b && cp <= 0x0652) || cp === 0x0670;
+const isArDigit = (cp) => (cp >= 0x0660 && cp <= 0x0669) || (cp >= 0x06f0 && cp <= 0x06f9);
+const isArPunct = (cp) => cp === 0x060c || cp === 0x061b || cp === 0x061f || cp === 0x066a || cp === 0x066b || cp === 0x066c;
+const isArLetter = (cp) => AR_DUAL.has(cp) || AR_RIGHT.has(cp) || cp === 0x0621;
+const isArJoining = (cp) => AR_DUAL.has(cp) || AR_RIGHT.has(cp) || cp === AR_TATWEEL;
+const joinsForward = (cp) => AR_DUAL.has(cp) || cp === AR_TATWEEL;
+
+/** Shape one Arabic run (letters, marks, tatweel, punctuation) in logical order. */
+function shapeArabicRun(cps) {
+  const out = [];
+  const prevLetter = (i) => {
+    for (let j = i - 1; j >= 0; j--) if (!isArMark(cps[j])) return j;
+    return -1;
+  };
+  const nextLetter = (i) => {
+    for (let j = i + 1; j < cps.length; j++) if (!isArMark(cps[j])) return j;
+    return -1;
+  };
+  for (let i = 0; i < cps.length; i++) {
+    const cp = cps[i];
+    if (isArMark(cp)) {
+      out.push(cp);
+      continue;
+    }
+    if (cp === 0x0644) {
+      const j = nextLetter(i);
+      if (j >= 0 && AR_ALEF.has(cps[j])) {
+        const p = prevLetter(i);
+        const joinsPrev = p >= 0 && joinsForward(cps[p]);
+        out.push(joinsPrev ? LAM_ALEF_FINAL : LAM_ALEF_ISOL);
+        for (let k = i + 1; k < j; k++) if (isArMark(cps[k])) out.push(cps[k]);
+        i = j;
+        continue;
+      }
+    }
+    if (!isArLetter(cp)) {
+      out.push(cp); // tatweel and Arabic punctuation keep their own glyphs
+      continue;
+    }
+    if (cp === 0x0621) {
+      out.push(arabForm(cp, 0));
+      continue;
+    }
+    const p = prevLetter(i);
+    const n = nextLetter(i);
+    const joinsPrev = p >= 0 && joinsForward(cps[p]) && isArJoining(cp);
+    const joinsNext = joinsForward(cp) && n >= 0 && isArJoining(cps[n]);
+    out.push(arabForm(cp, joinsPrev && joinsNext ? 3 : joinsPrev ? 1 : joinsNext ? 2 : 0));
   }
-  return c;
+  return out;
+}
+
+/**
+ * Turn a decoded string into glyph code points in visual (left-to-right)
+ * order, shaping Arabic runs. Already-shaped code points (from font.js form
+ * ids, e.g. after a word wrap) pass through untouched, so shaping twice is safe.
+ */
+export function shapeText(str) {
+  const cps = Array.from(String(str ?? ''), (ch) => ch.codePointAt(0));
+  const segs = [];
+  for (const cp of cps) {
+    let type;
+    if (isArabicFormCp(cp)) type = 'other';
+    else if (isArDigit(cp)) type = 'digit';
+    else if (isArLetter(cp) || cp === AR_TATWEEL || isArPunct(cp)) type = 'ar';
+    else if (isArMark(cp) && segs.length && segs.at(-1).type === 'ar') type = 'ar';
+    else type = 'other';
+    const last = segs.at(-1);
+    if (last && last.type === type) last.cps.push(cp);
+    else segs.push({ type, cps: [cp] });
+  }
+  if (!segs.some((s) => s.type === 'ar')) return cps;
+  let rtl = false;
+  for (const cp of cps) {
+    if (isArLetter(cp)) {
+      rtl = true;
+      break;
+    }
+    if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) break;
+  }
+  const shaped = segs.map((s) => (s.type === 'ar' ? { type: s.type, cps: shapeArabicRun(s.cps) } : s));
+  if (rtl) shaped.reverse();
+  const out = [];
+  for (const s of shaped) {
+    if (s.type === 'ar') for (let i = s.cps.length - 1; i >= 0; i--) out.push(s.cps[i]);
+    else out.push(...s.cps);
+  }
+  return out;
 }
 
 /** Sum of advances of a decoded string in glyph units. */
 function advanceUnits(s, mono) {
   let w = 0;
-  for (let i = 0; i < s.length; i++) {
-    const cp = codeAt(s, i);
-    if (cp > 0xffff) i++;
+  for (const cp of shapeText(s)) {
+    if (isArMark(cp)) continue;
     w += mono ? MONO_ADVANCE : ADVANCES[glyphIndex(cp)];
   }
   return w;
@@ -99,14 +197,16 @@ function params(ent, style) {
  */
 function emit(s, mono, a, b, c, d, e, f, out) {
   let pen = 0;
-  for (let i = 0; i < s.length; i++) {
-    const cp = codeAt(s, i);
-    if (cp > 0xffff) i++;
+  let prevAdv = 0;
+  for (const cp of shapeText(s)) {
     const g = glyphIndex(cp);
     const k1 = GLYPH_STROKES[g + 1];
     let sc = 1,
       sh = pen;
-    if (mono) {
+    if (isArMark(cp)) {
+      // Combining marks sit over the middle of the previous glyph, ink centred on x = 0.
+      sh = pen - prevAdv / 2;
+    } else if (mono) {
       sc = MONO_SCALE[g];
       sh = pen + MONO_SHIFT[g];
     }
@@ -122,7 +222,10 @@ function emit(s, mono, a, b, c, d, e, f, out) {
       }
       out.push(pts);
     }
-    pen += mono ? MONO_ADVANCE : ADVANCES[g];
+    if (!isArMark(cp)) {
+      prevAdv = mono ? MONO_ADVANCE : ADVANCES[g];
+      pen += prevAdv;
+    }
   }
 }
 
@@ -252,22 +355,22 @@ function wrapLines(str, limit, mono) {
         widths.push(lw - (line.length - trimmed.length) * spaceW);
       }
       if (ww > limit + eps) {
-        // Break the word: fill each line with as many characters as fit (at least one).
-        const chars = Array.from(word);
-        let piece = '',
+        // Break the word: fill each line with as many glyphs as fit (at least one),
+        // shaping first so an Arabic word breaks between shaped glyphs, never inside one.
+        let piece = [],
           pw = 0;
-        for (const ch of chars) {
-          const cw = mono ? MONO_ADVANCE : ADVANCES[glyphIndex(ch.codePointAt(0))];
-          if (piece && pw + cw > limit + eps) {
-            texts.push(piece);
+        for (const cp of shapeText(word)) {
+          const cw = isArMark(cp) ? 0 : mono ? MONO_ADVANCE : ADVANCES[glyphIndex(cp)];
+          if (piece.length && pw + cw > limit + eps) {
+            texts.push(String.fromCodePoint(...piece));
             widths.push(pw);
-            piece = '';
+            piece = [];
             pw = 0;
           }
-          piece += ch;
+          piece.push(cp);
           pw += cw;
         }
-        word = piece;
+        word = String.fromCodePoint(...piece);
         ww = pw;
       }
       line = word;

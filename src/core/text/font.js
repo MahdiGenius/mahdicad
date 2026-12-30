@@ -381,6 +381,276 @@ def(0x2014, 0.9, [[0, 0.45, 0.9, 0.45]]);
 def(0x2026, 0.56, [dot(0.04, 0.04), dot(0.28, 0.04), dot(0.52, 0.04)]);
 def(0x2022, 0.2, [ellipse(0.1, 0.45, 0.1, 0.1)]);
 
+// ---------------------------------------------------------------------------
+// Arabic. Glyphs are keyed by a private code point per positional form
+// (0 isolated, 1 final, 2 initial, 3 medial); layout shaping maps each logical
+// letter to its form (see text/layout.js). The joining baseline sits above the
+// Latin baseline: ascenders reach ~0.78, descenders ~-0.28. Glyphs are drawn
+// for a reader moving right to left: the entry side is the right edge of the
+// cell, the exit side the left edge, and forms that join draw strokes to both.
+
+export const ARABIC_FORM_BASE = 0x100000;
+export function arabForm(cp, form) {
+  return ARABIC_FORM_BASE + cp * 4 + form;
+}
+export function isArabicFormCp(cp) {
+  return cp >= ARABIC_FORM_BASE && cp < ARABIC_FORM_BASE + 0x10000;
+}
+export const LAM_ALEF_ISOL = 0x10fff0;
+export const LAM_ALEF_FINAL = 0x10fff1;
+/** Letters that join to the following letter (dual-joining). */
+export const ARABIC_DUAL = [
+  0x0626, 0x0628, 0x062a, 0x062b, 0x062c, 0x062d, 0x062e, 0x0633, 0x0634, 0x0635, 0x0636, 0x0637, 0x0638,
+  0x0639, 0x063a, 0x0641, 0x0642, 0x0643, 0x0644, 0x0645, 0x0646, 0x0647, 0x064a,
+];
+/** Letters that join to the preceding letter only (right-joining). */
+export const ARABIC_RIGHT = [
+  0x0622, 0x0623, 0x0624, 0x0625, 0x0627, 0x0629, 0x062f, 0x0630, 0x0631, 0x0632, 0x0648, 0x0649,
+];
+
+const AR_JY = 0.22; // joining baseline height in glyph units
+// Joining strokes run bearing to bearing (bearings are 0.03 below), so
+// connected letters touch with no gap at the cell edges.
+const arConn = (x0, x1) => [[x0 - 0.03, AR_JY, x1 + 0.03, AR_JY]];
+const arTooth = (x) => [[x, AR_JY, x, AR_JY + 0.24]];
+const arBowl = (w, depth) => arc(w / 2, AR_JY, w / 2, depth, 0, -180);
+const arDotA = (x, y = 0.58) => dot(x, y);
+const arDots3 = (x, y) => [dot(x - 0.11, y), dot(x + 0.11, y), dot(x, y + 0.12)];
+const arHamza = (x, y) => arc(x, y, 0.1, 0.09, 20, 300);
+function ar(cp, form, w, strokes) {
+  def(arabForm(cp, form), w, strokes, 0.03, 0.03);
+}
+
+// Teeth family: shallow/deep bowls with dots (ب ت ث ن ي).
+function arTeeth(cp, depth, dotsInit, dotsIso, wI = 0.38, wF = 0.52) {
+  const tx = wI * 0.62;
+  ar(cp, 2, wI, [arConn(0, wI)[0], arTooth(tx)[0], ...dotsInit(tx)]);
+  const iso = [arBowl(wF, depth), ...dotsIso(wF / 2)];
+  ar(cp, 0, wF, iso);
+}
+const below1 = (x) => [dot(x, -0.04)];
+const below2 = (x) => [dot(x - 0.09, -0.05), dot(x + 0.09, -0.05)];
+const above1 = (x, y = 0.56) => [dot(x, y)];
+const above2 = (x, y = 0.56) => [dot(x - 0.09, y), dot(x + 0.09, y)];
+const above3i = (x) => arDots3(x, 0.56);
+const above3f = (x) => arDots3(x, 0.52);
+arTeeth(0x0628, 0.26, below1, below1); // ب
+arTeeth(0x062a, 0.26, (x) => above1(x), (x) => above1(x, 0.52)); // ت
+arTeeth(0x062b, 0.26, above3i, above3f); // ث
+arTeeth(0x0646, 0.46, (x) => above1(x), (x) => above1(x, 0.48)); // ن
+arTeeth(0x064a, 0.46, below2, below2, 0.42, 0.54); // ي
+// ئ: hamza above, shallow initial tooth, deep bowl isolated.
+{
+  const tx = 0.38 * 0.62;
+  ar(0x0626, 2, 0.38, [arConn(0, 0.38)[0], arTooth(tx)[0], arHamza(tx, 0.56)]);
+  ar(0x0626, 0, 0.52, [arBowl(0.52, 0.46), arHamza(0.26, 0.5)]);
+}
+
+// The C bowls: ح ج خ.
+const AR_H_INIT = [arc(0.26, AR_JY, 0.18, 0.18, 180, 0), arConn(0, 0.46)[0]];
+const AR_H_ISOL = [
+  cat([0.5, 0.62, 0.5, 0.3], arc(0.28, 0.24, 0.3, 0.36, 60, -210)),
+  arc(0.28, 0.26, 0.18, 0.2, -160, 60),
+];
+const AR_H_FINAL = [...AR_H_ISOL, arConn(0.44, 0.6)[0]];
+ar(0x062D, 2, 0.46, AR_H_INIT);
+ar(0x062D, 0, 0.6, AR_H_ISOL);
+ar(0x062D, 1, 0.6, AR_H_FINAL);
+const AR_J_INIT = [...AR_H_INIT, [0.12, AR_JY, 0.04, -0.14], [0.04, -0.14, 0.16, -0.2]];
+const AR_J_ISOL = [...AR_H_ISOL, dot(0.3, 0.32), [0.1, 0.02, 0.02, -0.2]];
+ar(0x062C, 2, 0.46, AR_J_INIT);
+ar(0x062C, 0, 0.6, AR_J_ISOL);
+ar(0x062C, 1, 0.6, [...AR_J_ISOL, arConn(0.44, 0.6)[0]]);
+ar(0x062E, 2, 0.46, [...AR_H_INIT, dot(0.26, 0.52)]);
+ar(0x062E, 0, 0.6, [...AR_H_ISOL, dot(0.3, 0.55)]);
+ar(0x062E, 1, 0.6, [...AR_H_FINAL, dot(0.3, 0.55)]);
+
+// Teeth rows: س ش.
+function arSeen(cp, dots) {
+  const ticks = (xs, top) => xs.map((x) => [x, top, x, AR_JY]);
+  ar(cp, 2, 0.56, [arConn(0, 0.56)[0], [0.08, 0.44, 0.52, 0.44], ...ticks([0.16, 0.3, 0.44], 0.44), ...dots(0.3, 0.68, true)]);
+  ar(cp, 0, 0.6, [[0.08, 0.5, 0.52, 0.5], ...ticks([0.18, 0.32, 0.46], 0.5), arBowl(0.6, 0.3), ...dots(0.32, 0.7, false)]);
+}
+arSeen(0x0633, () => []);
+arSeen(0x0634, (x, y) => [dot(x - 0.14, y), dot(x, y), dot(x + 0.14, y)]);
+
+// Loop family: ص ض ط ظ (stems and bowls) and ف ق ع غ.
+function arLoop(cp, initExtra, isoExtra, wI = 0.48, wF = 0.6) {
+  ar(cp, 2, wI, [ellipse(0.3, AR_JY + 0.12, 0.15, 0.11), arConn(0, wI)[0], ...initExtra]);
+  ar(cp, 0, wF, isoExtra);
+}
+arLoop(0x0635, [], [ellipse(0.38, 0.36, 0.17, 0.12), arc(0.34, 0.02, 0.32, 0.3, 75, -185)]);
+arLoop(0x0636, [dot(0.3, 0.56)], [ellipse(0.38, 0.36, 0.17, 0.12), arc(0.34, 0.02, 0.32, 0.3, 75, -185), dot(0.38, 0.58)]);
+ar(0x0637, 2, 0.44, [[0.3, AR_JY, 0.3, 0.72], arConn(0, 0.44)[0], [0.3, 0.66, 0.14, 0.66]]);
+ar(0x0637, 0, 0.56, [
+  [0.38, AR_JY, 0.38, 0.78],
+  [0.38, 0.7, 0.18, 0.7],
+  arc(0.3, 0.04, 0.3, 0.32, 80, -180),
+]);
+ar(0x0637, 1, 0.56, [
+  [0.38, AR_JY, 0.38, 0.78],
+  [0.38, 0.7, 0.18, 0.7],
+  arc(0.3, 0.04, 0.3, 0.32, 80, -180),
+  arConn(0.34, 0.56)[0],
+]);
+ar(0x0638, 2, 0.44, [[0.3, AR_JY, 0.3, 0.72], arConn(0, 0.44)[0], [0.3, 0.66, 0.14, 0.66], dot(0.3, 0.84)]);
+ar(0x0638, 0, 0.56, [
+  [0.38, AR_JY, 0.38, 0.78],
+  [0.38, 0.7, 0.18, 0.7],
+  arc(0.3, 0.04, 0.3, 0.32, 80, -180),
+  arConn(0.34, 0.56)[0],
+  dot(0.38, 0.9),
+]);
+function arEye(cp, extraInit, extraIso) {
+  ar(cp, 2, 0.48, [arc(0.3, 0.3, 0.18, 0.16, 190, 30), arConn(0, 0.48)[0], ...extraInit]);
+  ar(cp, 0, 0.58, [arc(0.36, 0.42, 0.2, 0.18, 180, 40), ellipse(0.3, 0.02, 0.26, 0.24), [0.5, 0.4, 0.5, 0.08], ...extraIso]);
+}
+arEye(0x0639, [], []);
+arEye(0x063A, [dot(0.3, 0.58)], [dot(0.36, 0.66)]);
+arLoop(
+  0x0641,
+  [dot(0.28, 0.56)],
+  [ellipse(0.3, 0.38, 0.16, 0.13), [0.22, 0.34, 0.2, -0.18], [0.2, -0.18, 0.36, -0.22], dot(0.3, 0.6)],
+  0.46,
+  0.54,
+);
+arLoop(
+  0x0642,
+  [dot(0.21, 0.56), dot(0.37, 0.56)],
+  [ellipse(0.3, 0.38, 0.16, 0.13), arBowl(0.54, 0.42), dot(0.21, 0.58), dot(0.37, 0.58)],
+  0.5,
+  0.54,
+);
+
+// ك ل م هـ.
+ar(0x0643, 2, 0.5, [
+  [0.34, AR_JY, 0.34, 0.62],
+  [0.34, 0.52, 0.18, 0.32],
+  arConn(0, 0.5)[0],
+]);
+ar(0x0643, 0, 0.56, [
+  [0.36, AR_JY, 0.36, 0.78],
+  [0.36, 0.62, 0.14, AR_JY],
+  arConn(0.14, 0.36)[0],
+]);
+ar(0x0643, 1, 0.56, [
+  [0.36, AR_JY, 0.36, 0.78],
+  [0.36, 0.62, 0.14, AR_JY],
+  arConn(0.14, 0.56)[0],
+]);
+ar(0x0644, 2, 0.44, [
+  [0.3, AR_JY, 0.3, 0.78],
+  arConn(0, 0.44)[0],
+]);
+ar(0x0644, 0, 0.4, [
+  [0.26, AR_JY, 0.26, 0.78],
+  arConn(0.08, 0.26)[0],
+]);
+ar(0x0644, 1, 0.44, [
+  [0.26, AR_JY, 0.26, 0.78],
+  arConn(0.08, 0.44)[0],
+]);
+ar(0x0645, 2, 0.46, [ellipse(0.34, AR_JY + 0.08, 0.13, 0.09), arConn(0, 0.46)[0], [0.1, AR_JY, 0.1, AR_JY - 0.14]]);
+ar(0x0645, 0, 0.5, [ellipse(0.32, 0.36, 0.17, 0.13), [0.22, 0.3, 0.22, -0.24]]);
+ar(0x0645, 1, 0.52, [ellipse(0.34, 0.36, 0.17, 0.13), [0.24, 0.3, 0.24, -0.24], arConn(0.34, 0.52)[0]]);
+ar(0x0647, 2, 0.46, [ellipse(0.29, AR_JY + 0.07, 0.15, 0.1), arConn(0, 0.46)[0]]);
+ar(0x0647, 0, 0.52, [ellipse(0.28, 0.3, 0.22, 0.19), [0.16, 0.2, 0.16, -0.16]]);
+ar(0x0647, 1, 0.5, [ellipse(0.28, 0.3, 0.2, 0.17), arConn(0.3, 0.5)[0]]);
+
+// Right-joining letters: ا آ أ إ د ذ ر ز و ؤ ة ى, plus isolated-only ء.
+function arStem(cp, top, above, below) {
+  ar(cp, 0, 0.3, [[0.18, 0.05, 0.18, top], ...above, ...below]);
+  ar(cp, 1, 0.3, [[0.18, 0.05, 0.18, top], arConn(0.18, 0.3)[0], ...above, ...below]);
+}
+arStem(0x0627, 0.78, [], []);
+arStem(0x0622, 0.78, [arc(0.18, 0.9, 0.11, 0.05, 180, 360)], []);
+arStem(0x0623, 0.78, [arHamza(0.18, 0.9)], []);
+arStem(0x0625, 0.78, [], [ellipse(0.18, 0.0, 0.09, 0.07)]);
+function arHook(cp, top, body, extra) {
+  ar(cp, 0, 0.46, [[0.32, AR_JY, 0.32, top], ...body, ...extra]);
+  ar(cp, 1, 0.46, [
+    [0.32, AR_JY, 0.32, top],
+    ...body,
+    arConn(0.1, 0.46)[0],
+    ...extra,
+  ]);
+}
+arHook(0x062F, 0.66, [arConn(0.1, 0.32)[0]], []); // د
+arHook(0x0630, 0.66, [arConn(0.1, 0.32)[0]], [dot(0.32, 0.8)]); // ذ
+const AR_R = [cat([0.4, 0.42, 0.38, AR_JY], arc(0.26, 0.02, 0.26, 0.28, 60, -165))];
+ar(0x0631, 0, 0.5, AR_R);
+ar(0x0631, 1, 0.5, [...AR_R, arConn(0.38, 0.5)[0]]);
+ar(0x0632, 0, 0.5, [...AR_R, dot(0.3, 0.44)]);
+ar(0x0632, 1, 0.5, [...AR_R, arConn(0.38, 0.5)[0], dot(0.3, 0.44)]);
+const AR_W = [ellipse(0.28, 0.34, 0.16, 0.12), [0.18, 0.28, 0.14, -0.22]];
+ar(0x0648, 0, 0.46, AR_W);
+ar(0x0648, 1, 0.46, [...AR_W, arConn(0.28, 0.46)[0]]);
+ar(0x0624, 0, 0.46, [...AR_W, arHamza(0.28, 0.56)]);
+ar(0x0624, 1, 0.46, [...AR_W, arConn(0.28, 0.46)[0], arHamza(0.28, 0.56)]);
+ar(0x0629, 0, 0.52, [ellipse(0.28, 0.3, 0.22, 0.19), [0.16, 0.2, 0.16, -0.16], dot(0.2, 0.62), dot(0.36, 0.62)]);
+ar(0x0629, 1, 0.5, [ellipse(0.28, 0.3, 0.2, 0.17), arConn(0.3, 0.5)[0], dot(0.2, 0.62), dot(0.36, 0.62)]);
+ar(0x0649, 0, 0.42, [
+  [0.26, AR_JY, 0.26, 0.6],
+  [0.26, AR_JY, 0.1, -0.18],
+]);
+ar(0x0649, 1, 0.42, [
+  [0.26, AR_JY, 0.26, 0.6],
+  [0.26, AR_JY, 0.1, -0.18],
+  arConn(0.26, 0.42)[0],
+]);
+ar(0x0621, 0, 0.34, [arc(0.17, 0.32, 0.12, 0.14, 40, 320), [0.24, 0.44, 0.3, 0.32]]);
+
+// Lam-alef ligature (mandatory joining) and tatweel.
+def(LAM_ALEF_ISOL, 0.66, [
+  [0.48, AR_JY, 0.48, 0.8],
+  arConn(0.1, 0.48)[0],
+  [0.24, AR_JY, 0.24, 0.66],
+  cat([0.48, 0.8, 0.42, 0.79], arc(0.33, 0.68, 0.12, 0.12, 70, 180)),
+], 0.03, 0.03);
+def(LAM_ALEF_FINAL, 0.66, [
+  [0.48, AR_JY, 0.48, 0.8],
+  arConn(0.1, 0.66)[0],
+  [0.24, AR_JY, 0.24, 0.66],
+  cat([0.48, 0.8, 0.42, 0.79], arc(0.33, 0.68, 0.12, 0.12, 70, 180)),
+], 0.03, 0.03);
+def(0x0640, 0.34, [arConn(0, 0.34)[0]], 0.02, 0.02);
+
+// Combining marks: zero advance, ink centred on x = 0 (layout anchors them to the previous glyph).
+const arMark = (cp, strokes) => def(cp, 0, strokes, 0, 0);
+arMark(0x064e, [[-0.1, 0.56, 0.08, 0.64]]); // fatha
+arMark(0x064f, [ellipse(0, 0.6, 0.065, 0.055)]); // damma
+arMark(0x0650, [[-0.1, 0.12, 0.08, 0.04]]); // kasra
+arMark(0x0651, [ellipse(0, 0.6, 0.08, 0.05)]); // shadda
+arMark(0x0652, [ellipse(0, 0.62, 0.05, 0.045)]); // sukun
+arMark(0x064b, [
+  [-0.1, 0.56, 0.08, 0.64],
+  [-0.1, 0.66, 0.08, 0.74],
+]); // fathatan
+arMark(0x064c, [ellipse(0, 0.64, 0.06, 0.05), [-0.1, 0.52, 0.08, 0.58]]); // dammatan
+arMark(0x064d, [
+  [-0.1, 0.14, 0.08, 0.2],
+  [-0.1, 0.04, 0.08, 0.1],
+]); // kasratan
+arMark(0x0670, [[0, 0.5, 0, 0.68]]); // superscript alef
+
+// Arabic-Indic digits and punctuation.
+def(0x0660, 0.4, [ellipse(0.2, 0.3, 0.07, 0.07)]);
+def(0x0661, 0.4, [[0.08, 0.5, 0.18, 0.62, 0.2, 0.06]]);
+def(0x0662, 0.4, [[0.05, 0.3, 0.14, 0.44, 0.3, 0.44, 0.34, 0.34]]);
+def(0x0663, 0.42, [[0.02, 0.18, 0.12, 0.46, 0.22, 0.46, 0.28, 0.34, 0.36, 0.2]]);
+def(0x0664, 0.4, [cat(arc(0.2, 0.34, 0.14, 0.16, 90, -90), [0.06, 0.18])]);
+def(0x0665, 0.4, [ellipse(0.2, 0.3, 0.14, 0.16)]);
+def(0x0666, 0.4, [[0.3, 0.6, 0.24, 0.42], ellipse(0.18, 0.26, 0.14, 0.15)]);
+def(0x0667, 0.4, [[0.06, 0.52, 0.2, 0.08, 0.34, 0.52]]);
+def(0x0668, 0.4, [[0.06, 0.1, 0.2, 0.52, 0.34, 0.1]]);
+def(0x0669, 0.4, [ellipse(0.2, 0.42, 0.13, 0.12), [0.3, 0.42, 0.32, 0.08]]);
+def(0x060c, 0.24, [dot(0.14, 0.08), [0.14, 0.04, 0.06, -0.12]]);
+def(0x061b, 0.24, [dot(0.12, 0.34), dot(0.12, 0.08), [0.12, 0.04, 0.05, -0.12]]);
+def(0x061f, 0.54, mirror([cat(arc(0.27, 0.74, 0.27, 0.26, 160, -30), [0.27, 0.42, 0.27, 0.28]), dot(0.27, 0.04)], 0.54));
+def(0x066a, 0.66, mirror([ellipse(0.14, 0.8, 0.14, 0.17), ellipse(0.52, 0.2, 0.14, 0.17), [0.62, 1, 0.04, 0]], 0.66));
+def(0x066b, 0.2, [dot(0.1, AR_JY)]);
+def(0x066c, 0.2, [[0.1, 0.1, 0.1, 0.4]]);
+
 // Fallback box for characters the font does not cover.
 const FALLBACK_CP = -1;
 def(FALLBACK_CP, 0.6, [[0, 0, 0.6, 0, 0.6, 1, 0, 1, 0, 0]]);
@@ -477,6 +747,24 @@ export const SPACE_GLYPH = ASCII[32];
 
 for (let i = 0; i < 32; i++) ASCII[i] = SPACE_GLYPH;
 for (const [from, to] of ALIASES) EXTRA.set(from, to < 128 ? ASCII[to] : EXTRA.get(to));
+
+// Arabic form aliases: medial shares the initial glyph; final shares the
+// isolated glyph where the shapes are the same. Extended Arabic-Indic digits
+// reuse the Arabic-Indic glyphs, and lam-alef presentation forms (common when
+// text arrives from other apps) reuse the ligature.
+for (const cp of ARABIC_DUAL) EXTRA.set(arabForm(cp, 3), EXTRA.get(arabForm(cp, 2)));
+for (const cp of [0x0628, 0x062a, 0x062b, 0x0633, 0x0634, 0x0635, 0x0636, 0x0646, 0x064a, 0x0626, 0x0641, 0x0642]) {
+  EXTRA.set(arabForm(cp, 1), EXTRA.get(arabForm(cp, 0)));
+}
+for (let i = 0; i < 10; i++) EXTRA.set(0x06f0 + i, EXTRA.get(0x0660 + i));
+EXTRA.set(0xFEF5, EXTRA.get(LAM_ALEF_ISOL));
+EXTRA.set(0xFEF6, EXTRA.get(LAM_ALEF_FINAL));
+EXTRA.set(0xFEF7, EXTRA.get(LAM_ALEF_ISOL));
+EXTRA.set(0xFEF8, EXTRA.get(LAM_ALEF_FINAL));
+EXTRA.set(0xFEF9, EXTRA.get(LAM_ALEF_ISOL));
+EXTRA.set(0xFEFA, EXTRA.get(LAM_ALEF_FINAL));
+EXTRA.set(0xFEFB, EXTRA.get(LAM_ALEF_ISOL));
+EXTRA.set(0xFEFC, EXTRA.get(LAM_ALEF_FINAL));
 
 /** Glyph index for a code point; control characters map to the space, unknown ones to the box. */
 export function glyphIndex(cp) {

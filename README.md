@@ -38,8 +38,10 @@ without a licence or an installation.
   fillet, chamfer, rectangular and polar arrays, stretch, break, join, explode,
   lengthen, align, match properties and draw order; grips and rollover
   highlighting; window and crossing selection.
-- **Annotation** — text and multiline text, linear, aligned, angular, radius,
-  diameter and ordinate dimensions, leaders, text and dimension styles.
+- **Annotation** — text and multiline text (Arabic included: shaped joined
+  forms, lam-alef ligature, RTL paragraphs, combining marks, Arabic-Indic
+  digits), linear, aligned, angular, radius, diameter and ordinate dimensions,
+  leaders, text and dimension styles.
 - **Hatching** — pick-point boundaries with islands, solid fills and pattern
   hatching with scale and angle.
 - **Layers and blocks** — layer manager (color, linetype, lineweight, freeze,

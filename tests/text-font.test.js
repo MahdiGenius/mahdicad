@@ -5,6 +5,7 @@ import {
   DESCENDER,
   FALLBACK_GLYPH,
   GLYPH_BOUNDS,
+  GLYPH_CODES,
   GLYPH_COUNT,
   GLYPH_STROKES,
   MONO_ADVANCE,
@@ -77,7 +78,13 @@ describe('font data', () => {
   });
 
   it('has positive advances and finite coordinates', () => {
-    for (let g = 0; g < GLYPH_COUNT; g++) expect(ADVANCES[g]).toBeGreaterThan(0);
+    for (let g = 0; g < GLYPH_COUNT; g++) {
+      const cp = GLYPH_CODES[g];
+      // Arabic combining marks are zero-width by design (they anchor to the previous glyph).
+      const mark = (cp >= 0x064b && cp <= 0x0652) || cp === 0x0670;
+      if (mark) expect(ADVANCES[g], `U+${cp.toString(16)}`).toBe(0);
+      else expect(ADVANCES[g], `U+${cp.toString(16)}`).toBeGreaterThan(0);
+    }
     for (const v of COORDS) expect(Number.isFinite(v)).toBe(true);
   });
 
