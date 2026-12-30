@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { layoutText, layoutMText, measureText, shapeText } from '../src/core/text/layout.js';
 import { arabForm, LAM_ALEF_FINAL, LAM_ALEF_ISOL, hasGlyph } from '../src/core/text/font.js';
-import { installArabicFont } from '../src/core/text/arabic-font.js';
+import { installArabicFont, installLatinFont } from '../src/core/text/arabic-font.js';
 
 const text = (value, extra = {}) => ({ type: 'text', value, x: 0, y: 0, h: 10, rot: 0, halign: 'left', valign: 'bottom', ...extra });
 const finite = (strokes) => strokes.every((s) => s.every((v) => Number.isFinite(v)));
@@ -140,5 +140,36 @@ describe('Arabic outline font (Amiri)', () => {
     expect(fills.length).toBeGreaterThan(5);
     for (const rings of fills) for (const ring of rings) expect(ring.every((v) => Number.isFinite(v))).toBe(true);
     expect(box).toHaveLength(8);
+  });
+});
+
+describe('Latin outline font (Arimo)', () => {
+  beforeAll(async () => {
+    const buf = readFileSync('public/fonts/ArimoLatin.ttf');
+    expect(await installLatinFont(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))).toBe(true);
+  });
+
+  it('draws Latin as filled contours', () => {
+    const { strokes, fills } = layoutText(text('Hello'));
+    expect(fills.length).toBeGreaterThan(0);
+    expect(strokes).toHaveLength(0);
+    for (const rings of fills) for (const ring of rings) expect(ring.every((v) => Number.isFinite(v))).toBe(true);
+  });
+
+  it('measures H at true cap height', () => {
+    // Arimo H advance is 1479 units with capHeight 1409: 1479/1409 glyph units.
+    expect(measureText('H', 10)).toBeCloseTo((1479 / 1409) * 10, 4);
+  });
+
+  it('keeps the mono style on stroke glyphs', () => {
+    const { strokes, fills } = layoutText(text('Hello'), 'mono');
+    expect(fills).toHaveLength(0);
+    expect(strokes.length).toBeGreaterThan(0);
+  });
+
+  it('falls back to strokes for symbols outside the subset', () => {
+    // U+2300 (⌀) is not in the Latin subset: the stroke glyph still draws it.
+    const { strokes } = layoutText(text('⌀'));
+    expect(strokes.length).toBeGreaterThan(0);
   });
 });

@@ -1833,9 +1833,9 @@ export class Editor {
     if (loc) loc.hover = !touch && c.inside && inLocator(loc, c.sx, c.sy);
     const state = {
       cursor: loc?.hover ? null : cursorPos,
-      cursorStyle: wantsPoint ? 'cross' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
+      cursorStyle: wantsPoint ? 'both' : r && (r.kind === 'select' || r.kind === 'entity') ? 'pick' : 'both',
       crossSize: wantsPoint ? 40 : 18,
-      pickbox: st.pickbox,
+      pickbox: touch ? Math.max(10, st.pickbox) : st.pickbox,
       snap: null,
       tracks: this.tracks,
       trackPoints: this.acquired.map((p) => {
@@ -1846,6 +1846,7 @@ export class Editor {
       grips: [],
       gripSize: gripSizePx(st.gripSize, touch),
       rubber: [],
+      textFrames: [],
       readouts: [],
       ucs: st.showUcs === false ? null : { sx: 28, sy: cam.height - 28 - (this.ui.ucsLift?.() ?? 0) },
     };
@@ -1887,7 +1888,7 @@ export class Editor {
         for (let i = 0; i < 4; i++) {
           const p = c[i],
             q = c[(i + 1) % 4];
-          state.rubber.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
+          state.textFrames.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
         }
       }
     }

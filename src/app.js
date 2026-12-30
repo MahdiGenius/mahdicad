@@ -16,7 +16,7 @@ import { StatusBar } from './ui/statusbar.js';
 import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
 import { watchInstall, offerInstall, installKind, isStandalone, scheduleInstallReminder } from './ui/install.js';
-import { loadArabicFont } from './core/text/arabic-font.js';
+import { loadArabicFont, loadLatinFont } from './core/text/arabic-font.js';
 import { bindViewportHeight } from './ui/viewport.js';
 import { haptic } from './ui/haptics.js';
 import { colorCss } from './core/colors.js';
@@ -204,12 +204,15 @@ export class App {
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
     // A quiet, occasional reminder to install the app (never in the installed app).
     scheduleInstallReminder(this);
-    // Arabic text is set in a real outline font (Amiri, ~20 KB subset) loaded
-    // lazily; until it arrives layout uses the stroke glyphs, then redraws.
-    loadArabicFont(() => {
+    // Arabic and Latin text are set in real outline fonts (Amiri and Arimo,
+    // small subsets) loaded lazily; until they arrive layout uses the stroke
+    // glyphs, then redraws.
+    const rebuildText = () => {
       this.renderer?.rebuildAll();
       this.editor?.drawOverlay();
-    });
+    };
+    loadArabicFont(rebuildText);
+    loadLatinFont(rebuildText);
   }
 
   fatal(message, err) {

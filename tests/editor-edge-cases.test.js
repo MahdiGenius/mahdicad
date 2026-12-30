@@ -515,7 +515,7 @@ describe('Touch precision crosshair', () => {
       finger: { sx: 300, sy: 300 },
       radius: TOUCH_AIM.radius,
       zoom: TOUCH_AIM.zoom,
-      cursorStyle: 'cross',
+      cursorStyle: 'both',
     });
     expect(state.loupe.source).toBeNull();
     touchAt('pointermove', 1, 340, 320);

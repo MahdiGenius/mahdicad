@@ -294,7 +294,8 @@ describe('drawing commands', () => {
     t.ed.overlay.draw = (s) => (state = s);
     t.ed.setSelection([txt.id]);
     t.ed.drawOverlay(true);
-    expect(state.rubber.length).toBeGreaterThanOrEqual(4);
+    expect(state.textFrames.length).toBeGreaterThanOrEqual(4);
+    expect(state.rubber.length).toBe(0);
   });
 
   it('gives new text the width factor and obliquing of its style', async () => {

@@ -13,7 +13,7 @@
 const CACHE = 'mahdicad-shell-v1';
 const SHARE_CACHE = 'mahdicad-share';
 const SHARE_PATH = '__shared';
-const SHELL = ['./', './index.html', './manifest.json', './favicon.ico', './icons/icon-192.png', './fonts/AmiriArabic.ttf'];
+const SHELL = ['./', './index.html', './manifest.json', './favicon.ico', './icons/icon-192.png', './fonts/AmiriArabic.ttf', './fonts/ArimoLatin.ttf'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

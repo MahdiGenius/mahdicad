@@ -111,6 +111,18 @@ export class Overlay {
       c.setLineDash([]);
     }
 
+    if (s.textFrames && s.textFrames.length) {
+      c.strokeStyle = col.windowStroke;
+      c.lineWidth = 1.5;
+      c.setLineDash([]);
+      c.beginPath();
+      for (const r of s.textFrames) {
+        c.moveTo(r.x1, r.y1);
+        c.lineTo(r.x2, r.y2);
+      }
+      c.stroke();
+    }
+
     if (s.tracks && s.tracks.length) {
       c.strokeStyle = col.track;
       c.lineWidth = 1;
@@ -407,21 +419,25 @@ export class Overlay {
       y = Math.round(s.cursor.sy) + 0.5;
     c.strokeStyle = col.cursor;
     c.lineWidth = 1;
-    const pb = s.pickbox ?? 4;
+    const pb = Math.max(7, s.pickbox ?? 4);
     if (s.cursorStyle === 'cross' || s.cursorStyle === 'both') {
       const size = s.crossSize ?? 40;
       c.beginPath();
       c.moveTo(x - size, y);
-      c.lineTo(x - (s.cursorStyle === 'both' ? pb : 0), y);
-      c.moveTo(x + (s.cursorStyle === 'both' ? pb : 0), y);
+      c.lineTo(x - pb, y);
+      c.moveTo(x + pb, y);
       c.lineTo(x + size, y);
       c.moveTo(x, y - size);
-      c.lineTo(x, y - (s.cursorStyle === 'both' ? pb : 0));
-      c.moveTo(x, y + (s.cursorStyle === 'both' ? pb : 0));
+      c.lineTo(x, y - pb);
+      c.moveTo(x, y + pb);
       c.lineTo(x, y + size);
       c.stroke();
     }
-    if (s.cursorStyle === 'pick' || s.cursorStyle === 'both') c.strokeRect(x - pb, y - pb, pb * 2, pb * 2);
+    // The aperture box is always drawn with the crosshair: it is the target the
+    // next pick lands in, and bare crosshair lines made aiming point placement vague.
+    if (s.cursorStyle === 'cross' || s.cursorStyle === 'pick' || s.cursorStyle === 'both') {
+      c.strokeRect(x - pb, y - pb, pb * 2, pb * 2);
+    }
   }
 
   _snapMarker(sn) {

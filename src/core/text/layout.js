@@ -30,7 +30,7 @@ import {
   glyphIndex,
   isArabicFormCp,
 } from './font.js';
-import { getArabicGlyph } from './arabic-font.js';
+import { getArabicGlyph, getLatinGlyph } from './arabic-font.js';
 
 /** Baseline-to-baseline distance of mtext lines, in text heights. */
 export const LINE_PITCH = 5 / 3;
@@ -232,11 +232,20 @@ function outlineCpFor(cp) {
   return null;
 }
 
+/** Outline glyph for a shaped code point: Amiri for Arabic, Arimo for Latin. */
+function outlineGlyphFor(cp) {
+  const pres = outlineCpFor(cp);
+  if (pres != null) {
+    const g = getArabicGlyph(pres);
+    if (g) return g;
+  }
+  if (!isArabicFormCp(cp)) return getLatinGlyph(cp);
+  return null;
+}
+
 /** Advance of the outline glyph for a shaped code point, or null. */
 function outlineAdvance(cp) {
-  const pres = outlineCpFor(cp);
-  if (pres == null) return null;
-  return getArabicGlyph(pres)?.advance ?? null;
+  return outlineGlyphFor(cp)?.advance ?? null;
 }
 
 /** Width of a text string in world units. */
@@ -279,8 +288,7 @@ function emit(s, mono, a, b, c, d, e, f, out) {
     while (j < items.length && isArMark(items[j])) j++;
     if (j >= items.length) return null;
     const baseCp = items[j];
-    const bPres = outlineCpFor(baseCp);
-    const bog = bPres != null ? getArabicGlyph(bPres) : null;
+    const bog = outlineGlyphFor(baseCp);
     if (bog) return { adv: bog.advance, top: bog.top, bottom: bog.bottom };
     const bg = glyphIndex(baseCp);
     const bb = GLYPH_BOUNDS.subarray(bg * 4, bg * 4 + 4);
@@ -290,8 +298,9 @@ function emit(s, mono, a, b, c, d, e, f, out) {
     const cp = items[idx];
     const mark = isArMark(cp);
     const base = mark ? markBase(idx) : null;
-    const pres = outlineCpFor(cp);
-    const og = pres != null ? getArabicGlyph(pres) : null;
+    // Arabic keeps its outline glyphs in the mono style too; Latin switching to
+    // the filled font only happens in the proportional style.
+    const og = mono && outlineCpFor(cp) == null ? null : outlineGlyphFor(cp);
     if (og) {
       let sc = 1,
         sh = pen;
