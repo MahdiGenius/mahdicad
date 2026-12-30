@@ -13,9 +13,11 @@
 import {
   ADVANCES,
   ARABIC_DUAL,
+  ARABIC_FORM_BASE,
   ARABIC_RIGHT,
   COORDS,
   DESCENDER,
+  GLYPH_BOUNDS,
   GLYPH_STROKES,
   LAM_ALEF_FINAL,
   LAM_ALEF_ISOL,
@@ -28,6 +30,7 @@ import {
   glyphIndex,
   isArabicFormCp,
 } from './font.js';
+import { getArabicGlyph } from './arabic-font.js';
 
 /** Baseline-to-baseline distance of mtext lines, in text heights. */
 export const LINE_PITCH = 5 / 3;
@@ -161,9 +164,79 @@ function advanceUnits(s, mono) {
   let w = 0;
   for (const cp of shapeText(s)) {
     if (isArMark(cp)) continue;
-    w += mono ? MONO_ADVANCE : ADVANCES[glyphIndex(cp)];
+    if (mono) {
+      w += MONO_ADVANCE;
+      continue;
+    }
+    w += outlineAdvance(cp) ?? ADVANCES[glyphIndex(cp)];
   }
   return w;
+}
+
+// Arabic outline glyphs -------------------------------------------------------
+// Shaped code points (private form ids) map to the font's presentation-form
+// code points. When the outline font is loaded, Arabic glyphs are filled
+// contours from it; otherwise layout falls back to the stroke glyphs.
+
+const AR_PRES = new Map(
+  [
+    [0x0621, [0xfe80]],
+    [0x0622, [0xfe81, 0xfe82]],
+    [0x0623, [0xfe83, 0xfe84]],
+    [0x0624, [0xfe85, 0xfe86]],
+    [0x0625, [0xfe87, 0xfe88]],
+    [0x0626, [0xfe89, 0xfe8a, 0xfe8b, 0xfe8c]],
+    [0x0627, [0xfe8d, 0xfe8e]],
+    [0x0628, [0xfe8f, 0xfe90, 0xfe91, 0xfe92]],
+    [0x0629, [0xfe93, 0xfe94]],
+    [0x062a, [0xfe95, 0xfe96, 0xfe97, 0xfe98]],
+    [0x062b, [0xfe99, 0xfe9a, 0xfe9b, 0xfe9c]],
+    [0x062c, [0xfe9d, 0xfe9e, 0xfe9f, 0xfea0]],
+    [0x062d, [0xfea1, 0xfea2, 0xfea3, 0xfea4]],
+    [0x062e, [0xfea5, 0xfea6, 0xfea7, 0xfea8]],
+    [0x062f, [0xfea9, 0xfeaa]],
+    [0x0630, [0xfeab, 0xfeac]],
+    [0x0631, [0xfead, 0xfeae]],
+    [0x0632, [0xfeaf, 0xfeb0]],
+    [0x0633, [0xfeb1, 0xfeb2, 0xfeb3, 0xfeb4]],
+    [0x0634, [0xfeb5, 0xfeb6, 0xfeb7, 0xfeb8]],
+    [0x0635, [0xfeb9, 0xfeba, 0xfebb, 0xfebc]],
+    [0x0636, [0xfebd, 0xfebe, 0xfebf, 0xfec0]],
+    [0x0637, [0xfec1, 0xfec2, 0xfec3, 0xfec4]],
+    [0x0638, [0xfec5, 0xfec6, 0xfec7, 0xfec8]],
+    [0x0639, [0xfec9, 0xfeca, 0xfecb, 0xfecc]],
+    [0x063a, [0xfecd, 0xfece, 0xfecf, 0xfed0]],
+    [0x0641, [0xfed1, 0xfed2, 0xfed3, 0xfed4]],
+    [0x0642, [0xfed5, 0xfed6, 0xfed7, 0xfed8]],
+    [0x0643, [0xfed9, 0xfeda, 0xfedb, 0xfedc]],
+    [0x0644, [0xfedd, 0xfede, 0xfedf, 0xfee0]],
+    [0x0645, [0xfee1, 0xfee2, 0xfee3, 0xfee4]],
+    [0x0646, [0xfee5, 0xfee6, 0xfee7, 0xfee8]],
+    [0x0647, [0xfee9, 0xfeea, 0xfeeb, 0xfeec]],
+    [0x0648, [0xfeed, 0xfeee]],
+    [0x0649, [0xfeef, 0xfef0]],
+    [0x064a, [0xfef1, 0xfef2, 0xfef3, 0xfef4]],
+  ].map(([base, forms]) => [base, forms]),
+);
+
+/** Font code point for a shaped code point, or null when it has no outline glyph. */
+function outlineCpFor(cp) {
+  if (cp === LAM_ALEF_ISOL) return 0xfefb;
+  if (cp === LAM_ALEF_FINAL) return 0xfefc;
+  if (isArabicFormCp(cp)) {
+    const rel = cp - ARABIC_FORM_BASE;
+    return AR_PRES.get(Math.floor(rel / 4))?.[rel % 4] ?? null;
+  }
+  if (cp === AR_TATWEEL || isArPunct(cp) || isArMark(cp)) return cp;
+  if (isArDigit(cp)) return cp >= 0x06f0 ? cp - 0x90 : cp;
+  return null;
+}
+
+/** Advance of the outline glyph for a shaped code point, or null. */
+function outlineAdvance(cp) {
+  const pres = outlineCpFor(cp);
+  if (pres == null) return null;
+  return getArabicGlyph(pres)?.advance ?? null;
 }
 
 /** Width of a text string in world units. */
@@ -198,14 +271,68 @@ function params(ent, style) {
 function emit(s, mono, a, b, c, d, e, f, out) {
   let pen = 0;
   let prevAdv = 0;
-  for (const cp of shapeText(s)) {
+  const items = shapeText(s);
+  // In visual order an Arabic mark precedes its base glyph (the run is reversed),
+  // so a mark anchors to the next non-mark glyph, whose cell starts at the pen now.
+  const markBase = (idx) => {
+    let j = idx + 1;
+    while (j < items.length && isArMark(items[j])) j++;
+    if (j >= items.length) return null;
+    const baseCp = items[j];
+    const bPres = outlineCpFor(baseCp);
+    const bog = bPres != null ? getArabicGlyph(bPres) : null;
+    if (bog) return { adv: bog.advance, top: bog.top, bottom: bog.bottom };
+    const bg = glyphIndex(baseCp);
+    const bb = GLYPH_BOUNDS.subarray(bg * 4, bg * 4 + 4);
+    return { adv: ADVANCES[bg], top: bb[3], bottom: bb[1] };
+  };
+  for (let idx = 0; idx < items.length; idx++) {
+    const cp = items[idx];
+    const mark = isArMark(cp);
+    const base = mark ? markBase(idx) : null;
+    const pres = outlineCpFor(cp);
+    const og = pres != null ? getArabicGlyph(pres) : null;
+    if (og) {
+      let sc = 1,
+        sh = pen;
+      if (!mark && mono) {
+        const g = glyphIndex(cp);
+        sc = MONO_SCALE[g];
+        sh = pen + MONO_SHIFT[g];
+      }
+      let vy = 0;
+      if (mark && base) {
+        // Font marks are drawn for the base glyph's own origin (pen is where the
+        // base glyph starts); shift vertically so the mark's ink sits just clear of it.
+        const below = cp === 0x0650 || cp === 0x064d;
+        const markH = og.top - og.bottom;
+        vy = below ? base.bottom - 0.07 - markH - og.top : base.top + 0.07 + markH - og.top;
+        sh = pen;
+      }
+      const rings = og.rings.map((ring) => {
+        const pts = new Array(ring.length);
+        for (let i = 0; i < ring.length; i += 2) {
+          const u = ring[i] * sc + sh,
+            v = ring[i + 1] + vy;
+          pts[i] = a * u + c * v + e;
+          pts[i + 1] = b * u + d * v + f;
+        }
+        return pts;
+      });
+      out.fills.push(rings);
+      if (!mark) {
+        prevAdv = mono ? MONO_ADVANCE : og.advance;
+        pen += prevAdv;
+      }
+      continue;
+    }
     const g = glyphIndex(cp);
     const k1 = GLYPH_STROKES[g + 1];
     let sc = 1,
       sh = pen;
-    if (isArMark(cp)) {
-      // Combining marks sit over the middle of the previous glyph, ink centred on x = 0.
-      sh = pen - prevAdv / 2;
+    if (mark) {
+      // Stroke combining marks sit over the middle of their base glyph (next in visual order).
+      sh = base ? pen + base.adv / 2 : pen - prevAdv / 2;
     } else if (mono) {
       sc = MONO_SCALE[g];
       sh = pen + MONO_SHIFT[g];
@@ -220,9 +347,9 @@ function emit(s, mono, a, b, c, d, e, f, out) {
         pts[o] = a * u + c * v + e;
         pts[o + 1] = b * u + d * v + f;
       }
-      out.push(pts);
+      out.strokes.push(pts);
     }
-    if (!isArMark(cp)) {
+    if (!mark) {
       prevAdv = mono ? MONO_ADVANCE : ADVANCES[g];
       pen += prevAdv;
     }
@@ -311,14 +438,14 @@ function textFrame(ent, style) {
  */
 export function layoutText(ent, style) {
   const fr = textFrame(ent, style);
-  const strokes = [];
-  emit(fr.str, fr.mono, fr.a, fr.b, fr.c, fr.d, fr.e, fr.f, strokes);
+  const out = { strokes: [], fills: [] };
+  emit(fr.str, fr.mono, fr.a, fr.b, fr.c, fr.d, fr.e, fr.f, out);
   for (const [k, u0, u1] of decorRuns(String(ent.value ?? ''), fr.mono) ?? []) {
     const v = DECOR_Y[k];
     const { a, b, c, d, e, f } = fr;
-    strokes.push([a * u0 + c * v + e, b * u0 + d * v + f, a * u1 + c * v + e, b * u1 + d * v + f]);
+    out.strokes.push([a * u0 + c * v + e, b * u0 + d * v + f, a * u1 + c * v + e, b * u1 + d * v + f]);
   }
-  return { strokes, box: fr.box };
+  return { strokes: out.strokes, fills: out.fills, box: fr.box };
 }
 
 /**
@@ -360,7 +487,7 @@ function wrapLines(str, limit, mono) {
         let piece = [],
           pw = 0;
         for (const cp of shapeText(word)) {
-          const cw = isArMark(cp) ? 0 : mono ? MONO_ADVANCE : ADVANCES[glyphIndex(cp)];
+          const cw = isArMark(cp) ? 0 : mono ? MONO_ADVANCE : (outlineAdvance(cp) ?? ADVANCES[glyphIndex(cp)]);
           if (piece.length && pw + cw > limit + eps) {
             texts.push(String.fromCodePoint(...piece));
             widths.push(pw);
@@ -424,7 +551,7 @@ export function layoutMText(ent, style) {
   const fr = mtextFrame(ent, style);
   const { p, cs, sn, x, y } = fr;
   const { h, wf, tan } = p;
-  const strokes = [];
+  const out = { strokes: [], fills: [] };
   const a = cs * h * wf,
     b = sn * h * wf,
     c = (cs * tan - sn) * h,
@@ -432,9 +559,9 @@ export function layoutMText(ent, style) {
   for (let i = 0; i < fr.n; i++) {
     const lx = fr.left + fr.fx * (fr.frameW - fr.widths[i] * h * wf);
     const ly = fr.top - h - i * fr.pitch;
-    emit(fr.texts[i], p.mono, a, b, c, d, x + cs * lx - sn * ly, y + sn * lx + cs * ly, strokes);
+    emit(fr.texts[i], p.mono, a, b, c, d, x + cs * lx - sn * ly, y + sn * lx + cs * ly, out);
   }
-  return { strokes, box: fr.box, lines: fr.n };
+  return { strokes: out.strokes, fills: out.fills, box: fr.box, lines: fr.n };
 }
 
 /**

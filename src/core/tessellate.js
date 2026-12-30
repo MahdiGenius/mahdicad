@@ -194,12 +194,20 @@ export function emitEntity(ent, sink, ctx, parent = null, topId = ent.id, depth 
     case 'point':
       emitPoint(ent, sink, ctx, style);
       return;
-    case 'text':
-      emitStrokes(layoutText(ent, ctx.drawing.textStyles.get(ent.style)).strokes, sink, { ...style, basePattern: EMPTY, pattern: EMPTY });
+    case 'text': {
+      const st = { ...style, basePattern: EMPTY, pattern: EMPTY };
+      const lay = layoutText(ent, ctx.drawing.textStyles.get(ent.style));
+      emitStrokes(lay.strokes, sink, st);
+      for (const rings of lay.fills ?? []) for (const poly of solidPolygons(rings)) sink.fill(poly, st);
       return;
-    case 'mtext':
-      emitStrokes(layoutMText(ent, ctx.drawing.textStyles.get(ent.style)).strokes, sink, { ...style, basePattern: EMPTY, pattern: EMPTY });
+    }
+    case 'mtext': {
+      const st = { ...style, basePattern: EMPTY, pattern: EMPTY };
+      const lay = layoutMText(ent, ctx.drawing.textStyles.get(ent.style));
+      emitStrokes(lay.strokes, sink, st);
+      for (const rings of lay.fills ?? []) for (const poly of solidPolygons(rings)) sink.fill(poly, st);
       return;
+    }
     case 'dimension':
     case 'leader':
       emitDimension(ent, sink, ctx, style, eff);
@@ -423,6 +431,7 @@ function emitDimension(ent, sink, ctx, style, eff) {
   if (g.text && g.text.value) {
     const t = layoutText({ type: 'text', widthFactor: 1, oblique: 0, ...g.text }, d.textStyles.get(ds.textStyle));
     emitStrokes(t.strokes, sink, textStyle);
+    for (const rings of t.fills ?? []) for (const poly of solidPolygons(rings)) sink.fill(poly, textStyle);
   }
 }
 

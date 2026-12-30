@@ -4,9 +4,11 @@
  * marks with zero advance, and layout through the stroke font. Before this,
  * every Arabic character fell back to the hollow box glyph.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { layoutText, layoutMText, measureText, shapeText } from '../src/core/text/layout.js';
 import { arabForm, LAM_ALEF_FINAL, LAM_ALEF_ISOL, hasGlyph } from '../src/core/text/font.js';
+import { installArabicFont } from '../src/core/text/arabic-font.js';
 
 const text = (value, extra = {}) => ({ type: 'text', value, x: 0, y: 0, h: 10, rot: 0, halign: 'left', valign: 'bottom', ...extra });
 const finite = (strokes) => strokes.every((s) => s.every((v) => Number.isFinite(v)));
@@ -88,11 +90,55 @@ describe('Arabic layout', () => {
     expect(r1).toBeLessThanOrEqual(100.01);
   });
 
-  it('wraps Arabic MTEXT over lines without losing glyphs', () => {
+  it('wraps Arabic MTEXT over lines without losing glyphs (stroke fallback)', () => {
     const ent = { type: 'mtext', value: 'مهدي كاد جامعة الصفوة', x: 0, y: 0, h: 10, rot: 0, width: 30, attach: 'tl' };
     const { strokes, lines } = layoutMText(ent);
     expect(lines).toBeGreaterThan(1);
     expect(strokes.length).toBeGreaterThan(10);
     expect(finite(strokes)).toBe(true);
+  });
+});
+
+describe('Arabic outline font (Amiri)', () => {
+  beforeAll(async () => {
+    const buf = readFileSync('public/fonts/AmiriArabic.ttf');
+    expect(await installArabicFont(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))).toBe(true);
+  });
+
+  it('draws Arabic as filled contours with no stroke fallback for pure Arabic', () => {
+    const { strokes, fills } = layoutText(text('سلام'));
+    expect(fills).toHaveLength(3); // seen initial, lam-alef final, meem isolated
+    expect(strokes).toHaveLength(0);
+    for (const rings of fills) {
+      expect(rings.length).toBeGreaterThan(0);
+      for (const ring of rings) {
+        expect(ring.length).toBeGreaterThanOrEqual(6);
+        expect(ring.every((v) => Number.isFinite(v))).toBe(true);
+      }
+    }
+  });
+
+  it('measures with the font advances', () => {
+    // U+FE8F (beh isolated) advance is 926 font units; 1 glyph unit = 0.7 em = 700 units.
+    expect(measureText('ب', 10)).toBeCloseTo((926 / 700) * 10, 6);
+  });
+
+  it('places combining marks above their base glyph', () => {
+    const { fills } = layoutText(text('بَّ'));
+    // Visual order puts the marks before the beh: [fatha, shadda, beh].
+    expect(fills.length).toBeGreaterThanOrEqual(3);
+    const topOf = (rings) => Math.max(...rings.flat().filter((_, i) => i % 2 === 1));
+    const baseTop = topOf(fills.at(-1));
+    expect(topOf(fills[0])).toBeGreaterThan(baseTop);
+    expect(topOf(fills[1])).toBeGreaterThan(baseTop);
+  });
+
+  it('lays out Arabic MTEXT as fills inside the frame', () => {
+    const ent = { type: 'mtext', value: 'مهدي كاد\nجامعة الصفوة', x: 0, y: 0, h: 10, rot: 0, width: 60, attach: 'tl' };
+    const { fills, lines, box } = layoutMText(ent);
+    expect(lines).toBeGreaterThanOrEqual(2);
+    expect(fills.length).toBeGreaterThan(5);
+    for (const rings of fills) for (const ring of rings) expect(ring.every((v) => Number.isFinite(v))).toBe(true);
+    expect(box).toHaveLength(8);
   });
 });
