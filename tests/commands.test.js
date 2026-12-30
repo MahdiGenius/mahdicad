@@ -249,6 +249,54 @@ describe('drawing commands', () => {
     expect(txt.h).toBe(5);
   });
 
+  it('starts every new text unrotated instead of remembering the last angle', async () => {
+    // The TEXT loop re-asks immediately for the next line: answer Note, then end it.
+    let calls = 0;
+    t.ed.editText = async () => (++calls % 2 === 1 ? 'Note' : null);
+    await t.type('TEXT', '0,0', '5', '180');
+    await flush();
+    await t.type('TEXT', '20,20', '5', '');
+    await flush();
+    const rots = t.all('text').map((e) => e.rot);
+    expect(rots[0]).toBeCloseTo(Math.PI, 6);
+    expect(rots[1]).toBeCloseTo(0, 6);
+  });
+
+  it('shows a frame around the text while editing it', async () => {
+    const previews = [];
+    t.ed.renderer.setPreview = (ents) => previews.push(ents);
+    let done = false;
+    t.ed.editText = async (opts) => {
+      if (done) return null;
+      done = true;
+      opts.onChange?.('Note');
+      return 'Note';
+    };
+    await t.type('TEXT', '0,0', '5', '0');
+    await flush();
+    const withFrame = previews.find((p) => p.length === 2);
+    expect(withFrame).toBeTruthy();
+    expect(withFrame[1].type).toBe('polyline');
+    expect(withFrame[1].closed).toBe(true);
+    expect(withFrame[1].pts).toHaveLength(12);
+  });
+
+  it('picks text by clicking inside its box and frames it when selected', async () => {
+    await t.type('TEXT', '0,0', '5', '0');
+    await flush();
+    await t.type('');
+    await flush();
+    const [txt] = t.all('text');
+    expect(txt).toBeTruthy();
+    // Inside the box (top right corner) but well away from any glyph stroke.
+    expect(t.ed._pick(9.8, 4.8)?.id).toBe(txt.id);
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    t.ed.setSelection([txt.id]);
+    t.ed.drawOverlay(true);
+    expect(state.rubber.length).toBeGreaterThanOrEqual(4);
+  });
+
   it('gives new text the width factor and obliquing of its style', async () => {
     t.drawing.transaction('Style', () => {
       const st = { name: 'Narrow', font: 'sans', height: 0, widthFactor: 0.7, oblique: 0.2 };

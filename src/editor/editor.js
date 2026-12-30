@@ -18,6 +18,7 @@ import { parsePointInput, matchOption, parseNumber } from './input.js';
 import { baseProps } from '../core/schema.js';
 import { formatLinear, formatAngle, formatDirection, parseAngle } from '../core/units.js';
 import { transformEntity, endpoints, centers } from '../core/geom/index.js';
+import { textBounds } from '../core/text/layout.js';
 import {
   ZOOM_HUD_MS,
   ZOOM_HUD_FADE_MS,
@@ -1047,7 +1048,20 @@ export class Editor {
   _pick(x, y, filter) {
     const r = this._hitPx(this.settings.pickbox) / this.camera.scale;
     const ids = this.doc.index.search(x - r, y - r, x + r, y + r, true).filter((id) => this._editable(id));
-    return pickEntity(this.drawing, ids, x, y, r, filter);
+    const hit = pickEntity(this.drawing, ids, x, y, r, filter);
+    if (hit) return hit;
+    // Text glyphs are thin strokes with nothing to land on: clicking anywhere
+    // inside a text entity's box picks it, like the frame AutoCAD shows.
+    let best = null;
+    for (const id of ids) {
+      const ent = this.drawing.get(id);
+      if (!ent || (ent.type !== 'text' && ent.type !== 'mtext') || (filter && !filter(ent))) continue;
+      const b = textBounds(ent, this.drawing.textStyles.get(ent.style));
+      if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue;
+      const d = Math.hypot(x - (b[0] + b[2]) / 2, y - (b[1] + b[3]) / 2);
+      if (!best || d < best.d) best = { id, d };
+    }
+    return best;
   }
 
   _move(e) {
@@ -1857,6 +1871,25 @@ export class Editor {
     if (this.hotGrip) {
       const s = cam.toScreen(this.hotGrip.x, this.hotGrip.y);
       state.grips.push({ sx: s.x, sy: s.y, state: 'hot' });
+    }
+    // Selected text shows its frame, so there is a visible box to grab, not just thin glyphs.
+    if (this.selection?.size) {
+      for (const id of this.selection) {
+        const ent = this.drawing.get(id);
+        if (!ent || (ent.type !== 'text' && ent.type !== 'mtext')) continue;
+        const b = textBounds(ent, this.drawing.textStyles.get(ent.style));
+        const c = [
+          [b[0], b[1]],
+          [b[2], b[1]],
+          [b[2], b[3]],
+          [b[0], b[3]],
+        ].map(([x, y]) => cam.toScreen(x, y));
+        for (let i = 0; i < 4; i++) {
+          const p = c[i],
+            q = c[(i + 1) % 4];
+          state.rubber.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
+        }
+      }
     }
     if (wantsPoint && r.opts.base && r.opts.rubber !== false) {
       const b = cam.toScreen(r.opts.base.x, r.opts.base.y);

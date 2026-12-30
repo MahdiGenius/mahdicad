@@ -12,6 +12,16 @@ import { insertMatrix } from '../../core/tessellate.js';
 import { drawBands } from '../../core/display.js';
 import { angleOf, loopFromEntity } from './util.js';
 import { tableKey } from '../../core/schema.js';
+import { layoutText, layoutMText } from '../../core/text/layout.js';
+
+/** Closed polyline around a text entity's box, for edit previews. */
+export function textFrameEntity(ed, ent) {
+  const style = ed.drawing.textStyles.get(ent.style);
+  const lay = ent.type === 'mtext' ? layoutMText(ent, style) : layoutText(ent, style);
+  const pts = [];
+  for (let i = 0; i < lay.box.length; i += 2) pts.push(lay.box[i], lay.box[i + 1], 0);
+  return ed.make('polyline', { pts, closed: true, width: 0, linetype: 'Continuous' });
+}
 
 const JUSTIFY = [
   { key: 'L', label: 'Left', value: 'left|baseline' },
@@ -63,9 +73,10 @@ export const TEXT = {
       if (typeof h !== 'number' || h <= 0) return;
       if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
     }
-    const rot = await ed.getAngle('Rotation angle of text', { base: p, default: ed.textRot ?? 0 });
+    // Every new text starts unrotated: remembering the last rotation turned a
+    // single accidental 180-degree pick into upside-down text forever.
+    const rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0 });
     if (typeof rot !== 'number') return;
-    ed.textRot = rot;
     const [halign, valign] = just.split('|');
     let pos = p;
     for (;;) {
@@ -83,7 +94,17 @@ export const TEXT = {
         widthFactor: wf,
         oblique: style?.oblique || 0,
       });
-      const value = await ed.editText({ anchor: pos, height: h, rot, multiline: false, onChange: (v) => ed.renderer.setPreview(v ? [{ ...base, value: v }] : []) });
+      const value = await ed.editText({
+        anchor: pos,
+        height: h,
+        rot,
+        multiline: false,
+        onChange: (v) => {
+          if (!v) return ed.renderer.setPreview([]);
+          const ent = { ...base, value: v };
+          ed.renderer.setPreview([ent, textFrameEntity(ed, ent)]);
+        },
+      });
       ed.renderer.setPreview([]);
       if (!value) return;
       ed.commit('Text', () => ed.drawing.add({ ...base, value }));
@@ -121,7 +142,18 @@ export const MTEXT = {
       y = Math.max(a.y, b.y);
     const width = Math.abs(b.x - a.x);
     const base = ed.make('mtext', { x, y, h, rot: 0, value: '', style: ed.header.textStyle, width, attach: 'tl', lineSpacing: 1 });
-    const value = await ed.editText({ anchor: { x, y }, height: h, rot: 0, multiline: true, width, onChange: (v) => ed.renderer.setPreview(v ? [{ ...base, value: v }] : [box(b)]) });
+    const value = await ed.editText({
+      anchor: { x, y },
+      height: h,
+      rot: 0,
+      multiline: true,
+      width,
+      onChange: (v) => {
+        if (!v) return ed.renderer.setPreview([box(b)]);
+        const ent = { ...base, value: v };
+        ed.renderer.setPreview([ent, textFrameEntity(ed, ent)]);
+      },
+    });
     ed.renderer.setPreview([]);
     if (!value) return;
     ed.commit('Multiline text', () => ed.drawing.add({ ...base, value }));

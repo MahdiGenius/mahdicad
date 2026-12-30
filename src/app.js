@@ -36,6 +36,7 @@ import { Renderer } from './render/renderer.js';
 import { Overlay } from './editor/overlay.js';
 import { Editor, DEFAULT_SETTINGS, CancelError } from './editor/editor.js';
 import { buildRegistry } from './editor/commands/index.js';
+import { textFrameEntity } from './editor/commands/annotate.js';
 import { encodeDrawing, decodeDrawing, fileKind, kindExt, baseName, VERSION as NATIVE_VERSION } from './io/native.js';
 import { importDxf, exportDxf, exportDwg } from './io/dxf-client.js';
 import * as storage from './io/storage.js';
@@ -1779,7 +1780,18 @@ export class App {
           ed.clearSelection();
           ed.renderer.setHidden(new Set([id]));
           const pos = e.type === 'leader' ? { x: e.pts.at(-2), y: e.pts.at(-1) } : { x: e.x, y: e.y };
-          const v = await ed.editText({ anchor: pos, height: e.h, rot: e.rot || 0, multiline: e.type === 'mtext', width: e.width, initial: e[key], onChange: (val) => ed.renderer.setPreview([{ ...e, [key]: val }]) });
+          const v = await ed.editText({
+            anchor: pos,
+            height: e.h,
+            rot: e.rot || 0,
+            multiline: e.type === 'mtext',
+            width: e.width,
+            initial: e[key],
+            onChange: (val) => {
+              const ne = { ...e, [key]: val };
+              ed.renderer.setPreview(e.type === 'leader' ? [ne] : [ne, textFrameEntity(ed, ne)]);
+            },
+          });
           ed.renderer.setHidden(new Set());
           if (v !== null && v !== e[key]) ed.commit('Edit text', () => (v ? ed.drawing.update(id, { [key]: v }) : ed.drawing.remove(id)));
         },
