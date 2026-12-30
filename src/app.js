@@ -1950,6 +1950,20 @@ export class App {
     window.addEventListener('keyup', (e) => {
       if (e.key === 'Shift') this.editor.shiftDown = false;
     });
+    // The drawing surface is an application, not a web page: the canvas stops
+    // the browser's own menu, but a right-click anywhere else in the chrome
+    // (ribbon, status bar, the GL canvas under an overlay) would still show it
+    // next to our menus. Stop it everywhere except text fields, where the
+    // browser menu's Paste belongs. Capture phase, so it runs before handlers.
+    window.addEventListener(
+      'contextmenu',
+      (e) => {
+        const t = e.target;
+        if (t instanceof HTMLElement && (t.matches('input, textarea, select, [contenteditable]') || t.isContentEditable)) return;
+        e.preventDefault();
+      },
+      true,
+    );
   }
 
   /** Save, open and plot from text fields and dialogs, which otherwise get the browser's own dialogs. */
