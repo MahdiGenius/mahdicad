@@ -95,6 +95,38 @@ describe('layoutMText', () => {
     expect(box[0]).toBeCloseTo(1.3, 6);
   });
 
+  it('flows lines through columns', () => {
+    const ent = mtext({
+      value: 'a1\na2\na3\na4\na5\na6',
+      width: 22,
+      columns: { mode: 'static', count: 2, width: 10, gutter: 2, height: 4 },
+    });
+    const { box } = layoutMText(ent);
+    // 2 lines per column at this height, so 6 lines need 3 columns of 10 + gutters.
+    expect(box[2] - box[0]).toBeCloseTo(34, 6);
+    const lines = mtextLines(ent);
+    expect(lines[2].x).toBeCloseTo(12, 6);
+    expect(lines[2].y).toBeCloseTo(lines[0].y, 6);
+    expect(lines[3].x).toBeCloseTo(12, 6);
+    expect(lines[3].y).toBeLessThan(lines[2].y);
+  });
+
+  it('renders underline codes and height factors', () => {
+    const plain = layoutMText(mtext({ value: 'Hello', h: 1 }));
+    const under = layoutMText(mtext({ value: '\\LHello\\l', h: 1 }));
+    expect(under.strokes.length).toBe(plain.strokes.length + 1);
+    const line = under.strokes.find((s) => s.length === 4 && Math.abs(s[1] + 1.15) < 1e-9);
+    expect(line).toBeTruthy();
+    expect(line[2]).toBeCloseTo(measureText('Hello', 1), 6);
+    const tall = layoutMText(mtext({ value: '\\H2x;H\\H1x;H', h: 1 }));
+    let top = -Infinity;
+    for (const s of tall.strokes) for (let i = 1; i < s.length; i += 2) top = Math.max(top, s[i]);
+    expect(top).toBeGreaterThan(0.9);
+    // Codes do not count towards wrap widths.
+    const w = measureText('aaa bbb', 1) + 0.01;
+    expect(layoutMText(mtext({ value: '\\Laaa\\l bbb ccc', width: w })).lines).toBe(2);
+  });
+
   it('has bounds without strokes', () => {
     const ent = mtext({ value: 'one two three four', width: 5, x: 1, y: 1, attach: 'mc' });
     const { box } = layoutMText(ent);

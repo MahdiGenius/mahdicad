@@ -3,7 +3,7 @@
  */
 
 export function defaultTextStyle(name = 'Standard') {
-  return { name, font: 'sans', height: 0, widthFactor: 1, oblique: 0 };
+  return { name, font: 'sans', height: 0, widthFactor: 1, oblique: 0, annotative: false };
 }
 
 /**

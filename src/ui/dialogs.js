@@ -1011,6 +1011,7 @@ export function textStylesDialog(app) {
       { key: 'height', label: 'Height', min: 0, hint: '0 asks for the height each time text is placed.' },
       { key: 'widthFactor', label: 'Width factor', min: 0.01 },
       { key: 'oblique', label: 'Oblique angle (degrees)', deg: true, min: -85, max: 85, hint: 'From -85 to 85.' },
+      { key: 'annotative', label: 'Annotative (height is paper height, scaled by ANNOTSCALE)', bool: true },
     ],
   });
 }

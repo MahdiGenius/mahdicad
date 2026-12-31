@@ -78,6 +78,48 @@ export class TextEditor {
         : "'MahdiArimo', 'MahdiAmiri', Arial, 'Helvetica Neue', sans-serif";
     const el = h('div.text-editor', { role: 'dialog', 'aria-label': opts.multiline ? 'Multiline text' : 'Text' }, field);
     app.shell.canvasWrap.append(el);
+    // Formatting for the selection (multiline only): the codes the layout
+    // renders — underline/overline/strike toggles and height factors.
+    const bar = opts.multiline ? h('div.te-format', { role: 'toolbar', 'aria-label': 'Text formatting' }) : null;
+    if (bar) {
+      const applyFmt = (kind) => {
+        let s = field.selectionStart ?? 0,
+          en = field.selectionEnd ?? s;
+        if (s === en) {
+          // No selection: take the word under the caret.
+          const v = field.value;
+          let a = s,
+            b = s;
+          while (a > 0 && !/\s/.test(v[a - 1])) a--;
+          while (b < v.length && !/\s/.test(v[b])) b++;
+          if (a === b) return;
+          s = a;
+          en = b;
+        }
+        const sel = field.value.slice(s, en);
+        const wrap =
+          kind === 'u' ? ['\\L', '\\l'] : kind === 'o' ? ['\\O', '\\o'] : kind === 'k' ? ['\\K', '\\k'] : kind === 'up' ? ['\\H1.5x;', '\\H1x;'] : ['\\H0.75x;', '\\H1x;'];
+        field.setRangeText(`${wrap[0]}${sel}${wrap[1]}`, s, en, 'end');
+        field.focus();
+        field.setSelectionRange(s + wrap[0].length, s + wrap[0].length + sel.length);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      for (const [kind, label, title] of [
+        ['u', 'U', 'Underline'],
+        ['o', 'Over', 'Overline'],
+        ['k', 'Strike', 'Strikethrough'],
+        ['up', 'H+', 'Taller (1.5x)'],
+        ['down', 'H−', 'Shorter (0.75x)'],
+      ]) {
+        const btn = h('button.btn.sm.ghost', { type: 'button', title, 'aria-label': title }, label);
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          applyFmt(kind);
+        });
+        bar.append(btn);
+      }
+      app.shell.canvasWrap.append(bar);
+    }
 
     // World box [BL, BR, TR, TL] for a value: the caller's layout when it can
     // supply one, otherwise a temporary entity laid out from the basic opts.
@@ -196,6 +238,21 @@ export class TextEditor {
       field.style.fontSize = `${fontPx}px`;
       field.style.marginTop = `${marginTop}px`;
       field.style.height = `${h0 - marginTop + 0.35 * fontPx}px`;
+      if (bar) {
+        // Sit above the box's top-left corner (below it when there is no room).
+        const bw = 230;
+        bar.style.left = `${Math.max(8, Math.min(tl.x, (Number.isFinite(wrapW) ? wrapW : tl.x + bw) - bw - 8))}px`;
+        bar.style.top = `${tl.y - 40 >= 8 ? tl.y - 40 : bl.y + 10}px`;
+      }
+      const cols = opts.columns;
+      if (opts.multiline && cols && typeof cols === 'object') {
+        const cwid = cols.width > 0 ? cols.width : opts.width > 0 ? Math.max(0, opts.width - (cols.gutter || 0) * (Math.max(1, cols.count || 1) - 1)) / Math.max(1, cols.count || 1) : 0;
+        if (cwid > 0) {
+          field.style.columnWidth = `${(cwid * scale) / wf}px`;
+          field.style.columnGap = `${((cols.gutter || 0) * scale) / wf}px`;
+          field.style.columnCount = cols.mode === 'dynamic' ? 'auto' : `${Math.max(1, cols.count || 1)}`;
+        }
+      }
     };
     place();
     // The canvas gets shorter when an on-screen keyboard opens (and when the
@@ -211,24 +268,37 @@ export class TextEditor {
     }
     const teardown = () => {
       el.remove();
+      bar?.remove();
       resized?.disconnect();
       clearTimeout(timer);
       window.removeEventListener('pointerdown', outside, true);
       if (this.current === handle) this.current = null;
     };
+    // How the edit ended, for callers that care (TEXT sets: a canvas click
+    // starts a new set there, Tab moves between sets).
+    let pendingEnd = null;
     const finish = (value) => {
       if (done) return;
       done = true;
       teardown();
       app.focusCanvas?.();
+      opts.onEnd?.(pendingEnd || { type: 'enter' });
+      pendingEnd = null;
       opts.onDone(value);
     };
     const outside = (e) => {
       if (el.contains(e.target)) return;
-      // Clicking the canvas finishes the text, like pressing Enter.
+      // Clicking the canvas finishes the text; the caller hears where.
       if (e.target === app.shell.overlay) {
         e.stopPropagation();
         e.preventDefault();
+        try {
+          const r = app.shell.canvasWrap.getBoundingClientRect();
+          const w = app.camera?.toWorld?.(e.clientX - r.left, e.clientY - r.top);
+          pendingEnd = w ? { type: 'click', x: w.x, y: w.y } : { type: 'click' };
+        } catch {
+          pendingEnd = { type: 'click' };
+        }
         finish(field.value);
       }
     };
@@ -251,8 +321,13 @@ export class TextEditor {
     field.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Tab') {
-        // Stay in the box: there is nowhere else useful to tab to while typing.
+        // With a caller listening (TEXT sets), Tab finishes this line and
+        // moves to the next/previous set; otherwise stay in the box.
         e.preventDefault();
+        if (typeof opts.onTab === 'function' || typeof opts.onEnd === 'function') {
+          pendingEnd = { type: 'tab', dir: e.shiftKey ? -1 : 1 };
+          finish(field.value);
+        }
         return;
       }
       if (e.key === 'Enter' && (!opts.multiline || e.ctrlKey || e.metaKey)) {

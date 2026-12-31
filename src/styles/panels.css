@@ -741,6 +741,20 @@ textarea.te-field {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
+/* Selection formatting toolbar for multiline text (kept horizontal above the
+   rotated editor box, like AutoCAD's contextual ribbon tab). */
+.te-format {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
 /* Welcome notice --------------------------------------------------------------------------- */
 
 .welcome-notice {

@@ -462,6 +462,10 @@ export function layoutText(ent, style) {
  * (glyph units) words wrap at spaces and overlong words break between
  * characters. Returns { texts: string[], widths: number[] glyph units }.
  */
+/** MTEXT formatting codes this layout understands (see layoutMText). */
+const FMT_RE = /\\H\d+(?:\.\d+)?x?;|\\[LOKlok]/g;
+const stripFmt = (s) => s.replace(FMT_RE, '');
+
 function wrapLines(str, limit, mono) {
   const texts = [];
   const widths = [];
@@ -470,13 +474,13 @@ function wrapLines(str, limit, mono) {
   for (const para of str.split('\n')) {
     if (!(limit > 0)) {
       texts.push(para);
-      widths.push(advanceUnits(para, mono));
+      widths.push(advanceUnits(stripFmt(para), mono));
       continue;
     }
     let line = null,
       lw = 0;
     for (let word of para.split(' ')) {
-      let ww = advanceUnits(word, mono);
+      let ww = advanceUnits(stripFmt(word), mono);
       if (line !== null) {
         if (lw + spaceW + ww <= limit + eps) {
           line += ' ' + word;
@@ -495,7 +499,7 @@ function wrapLines(str, limit, mono) {
         // shaping first so an Arabic word breaks between shaped glyphs, never inside one.
         let piece = [],
           pw = 0;
-        for (const cp of shapeText(word)) {
+        for (const cp of shapeText(stripFmt(word))) {
           const cw = isArMark(cp) ? 0 : mono ? MONO_ADVANCE : (outlineAdvance(cp) ?? ADVANCES[glyphIndex(cp)]);
           if (piece.length && pw + cw > limit + eps) {
             texts.push(String.fromCodePoint(...piece));
@@ -529,14 +533,28 @@ function mtextFrame(ent, style) {
   // it); a backslash left in the value is a real one, as in C:\Projects.
   const str = decodeSpecial(String(ent.value ?? '').replace(/\r\n?/g, '\n'));
   const width = ent.width > 0 ? ent.width : 0;
-  const { texts, widths } = wrapLines(str, width / (h * wf), p.mono);
+  // Columns (AutoCAD MTEXT): text wraps at the column width and flows down
+  // each column into the next. Static keeps the chosen count in the frame;
+  // dynamic grows as many columns as the text needs.
+  const cols = ent.columns && typeof ent.columns === 'object' ? ent.columns : null;
+  const gutter = cols && cols.gutter > 0 ? cols.gutter : 0;
+  const wanted = cols ? Math.max(1, Math.round(cols.count || 1)) : 1;
+  let colW = cols ? (cols.width > 0 ? cols.width : 0) : width;
+  if (cols && !(colW > 0)) colW = width > gutter * (wanted - 1) ? (width - gutter * (wanted - 1)) / wanted : width;
+  const { texts, widths } = wrapLines(str, (cols ? colW : width) / (h * wf), p.mono);
   const n = texts.length;
   const pitch = LINE_PITCH * h * (ent.lineSpacing > 0 ? ent.lineSpacing : 1);
-  const boxH = (n - 1) * pitch + h * (1 - DESCENDER);
+  const colH = cols && cols.height > 0 ? cols.height : 0;
+  const linesPerCol = !cols ? Infinity : colH > 0 ? Math.max(1, 1 + Math.floor((colH - h * (1 - DESCENDER)) / pitch)) : Infinity;
+  const neededCols = cols ? Math.max(1, Math.ceil(n / linesPerCol)) : 1;
+  const usedCols = cols ? (cols.mode === 'dynamic' ? neededCols : Math.max(wanted, neededCols)) : 1;
+  const tallest = cols ? Math.min(n, linesPerCol) : n;
+  const textH = (tallest - 1) * pitch + h * (1 - DESCENDER);
+  const boxH = cols && colH > 0 ? Math.max(colH, textH) : textH;
   let maxW = 0;
   for (const w of widths) if (w > maxW) maxW = w;
   maxW *= h * wf;
-  const frameW = Math.max(width, maxW);
+  const frameW = cols ? usedCols * colW + (usedCols - 1) * gutter : Math.max(width, maxW);
   const at = ent.attach || 'tl';
   const fx = ATTACH_X[at[1]] ?? 0;
   const fy = ATTACH_Y[at[0]] ?? 0;
@@ -547,7 +565,7 @@ function mtextFrame(ent, style) {
   const x = ent.x || 0,
     y = ent.y || 0;
   const box = rectCorners(x, y, cs, sn, left, top - boxH, left + frameW, top);
-  return { p, texts, widths, n, pitch, frameW, fx, left, top, cs, sn, x, y, box };
+  return { p, texts, widths, n, pitch, frameW, fx, left, top, cs, sn, x, y, box, cols, colW, gutter, linesPerCol };
 }
 
 /**
@@ -556,19 +574,72 @@ function mtextFrame(ent, style) {
  * Returns { strokes, box, lines } where box is the frame (wrap width or the
  * widest line, by the full height including the last line's descenders).
  */
+/**
+ * Split one laid-out line into formatting runs. State carries across lines:
+ * \H<factor>x; / \H<absolute>; set the height, \L \O \K switch underline,
+ * overline and strikethrough on, \l \o \k switch them off (AutoCAD codes).
+ */
+function mtextRuns(line, state, baseH) {
+  const segs = [];
+  const re = /\\H(\d+(?:\.\d+)?)(x)?;|\\([LOKlok])/g;
+  let last = 0,
+    m;
+  const push = (txt) => {
+    if (txt) segs.push({ text: txt, hf: state.hf, u: state.u, o: state.o, k: state.k });
+  };
+  while ((m = re.exec(line))) {
+    push(line.slice(last, m.index));
+    if (m[1] !== undefined) {
+      const v = parseFloat(m[1]);
+      state.hf = m[2] ? v : baseH > 0 ? v / baseH : 1;
+      if (!(state.hf > 0)) state.hf = 1;
+    } else {
+      const on = m[3] === m[3].toUpperCase();
+      if (m[3].toLowerCase() === 'l') state.u = on;
+      else if (m[3].toLowerCase() === 'o') state.o = on;
+      else state.k = on;
+    }
+    last = re.lastIndex;
+  }
+  push(line.slice(last));
+  return segs;
+}
+
 export function layoutMText(ent, style) {
   const fr = mtextFrame(ent, style);
   const { p, cs, sn, x, y } = fr;
   const { h, wf, tan } = p;
   const out = { strokes: [], fills: [] };
-  const a = cs * h * wf,
-    b = sn * h * wf,
-    c = (cs * tan - sn) * h,
-    d = (sn * tan + cs) * h;
+  const fmt = { hf: 1, u: false, o: false, k: false };
+  const colW = fr.cols ? fr.colW : fr.frameW;
   for (let i = 0; i < fr.n; i++) {
-    const lx = fr.left + fr.fx * (fr.frameW - fr.widths[i] * h * wf);
-    const ly = fr.top - h - i * fr.pitch;
-    emit(fr.texts[i], p.mono, a, b, c, d, x + cs * lx - sn * ly, y + sn * lx + cs * ly, out);
+    const col = fr.cols ? Math.floor(i / fr.linesPerCol) : 0;
+    const row = fr.cols ? i % fr.linesPerCol : i;
+    const lx = fr.left + col * (fr.colW + fr.gutter) + fr.fx * (colW - fr.widths[i] * h * wf);
+    const ly = fr.top - h - row * fr.pitch;
+    let cum = 0;
+    for (const seg of mtextRuns(fr.texts[i], fmt, h)) {
+      const hs = h * seg.hf;
+      const a = cs * hs * wf,
+        b = sn * hs * wf,
+        c = (cs * tan - sn) * hs,
+        d = (sn * tan + cs) * hs;
+      const lxSeg = lx + cum;
+      const ox = x + cs * lxSeg - sn * ly,
+        oy = y + sn * lxSeg + cs * ly;
+      emit(seg.text, p.mono, a, b, c, d, ox, oy, out);
+      const segW = measureText(seg.text, hs, wf, p.mono ? 'mono' : 'sans');
+      for (const [kind, on] of [
+        ['u', seg.u],
+        ['o', seg.o],
+        ['k', seg.k],
+      ]) {
+        if (!on) continue;
+        const v = DECOR_Y[kind];
+        out.strokes.push([ox + c * v, oy + d * v, ox + c * v + cs * segW, oy + d * v + sn * segW]);
+      }
+      cum += segW;
+    }
   }
   return { strokes: out.strokes, fills: out.fills, box: fr.box, lines: fr.n };
 }
@@ -581,9 +652,12 @@ export function layoutMText(ent, style) {
 export function mtextLines(ent, style) {
   const fr = mtextFrame(ent, style);
   const halign = fr.fx === 0.5 ? 'center' : fr.fx === 1 ? 'right' : 'left';
-  const lx = fr.left + fr.fx * fr.frameW;
+  const colW = fr.cols ? fr.colW : fr.frameW;
   return fr.texts.map((value, i) => {
-    const ly = fr.top - fr.p.h - i * fr.pitch;
+    const col = fr.cols ? Math.floor(i / fr.linesPerCol) : 0;
+    const row = fr.cols ? i % fr.linesPerCol : i;
+    const lx = fr.left + col * (fr.colW + fr.gutter) + fr.fx * colW;
+    const ly = fr.top - fr.p.h - row * fr.pitch;
     return { value, x: fr.x + fr.cs * lx - fr.sn * ly, y: fr.y + fr.sn * lx + fr.cs * ly, halign };
   });
 }

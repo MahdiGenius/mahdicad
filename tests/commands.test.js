@@ -416,6 +416,52 @@ describe('drawing commands', () => {
     expect(mt.attach).toBe('br');
     expect([mt.x, mt.y]).toEqual([20, 0]);
   });
+
+  it('clicking the canvas starts a new text set and Tab moves between sets', async () => {
+    const words = ['One', 'Two', 'Three'];
+    let calls = 0;
+    t.ed.editText = async (opts) => {
+      const end = [{ type: 'click', x: 50, y: 0 }, { type: 'tab', dir: 1 }, null, null][calls++];
+      if (end) opts.onEnd?.(end);
+      return words.shift() ?? null;
+    };
+    await t.type('TEXT', '0,0', '5', '0');
+    await flush();
+    const texts = t.all('text').map((e) => [e.value, e.x, +e.y.toFixed(4)]);
+    expect(texts[0]).toEqual(['One', 0, 0]);
+    expect(texts[1]).toEqual(['Two', 50, 0]);
+    // Tab back in the first set continues below "One".
+    expect(texts[2][0]).toBe('Three');
+    expect(texts[2][1]).toBe(0);
+    expect(Math.abs(texts[2][2] + 5 * 1.6667)).toBeLessThan(0.01);
+  });
+
+  it('mtext columns prompt sets static columns', async () => {
+    t.ed.editText = async () => 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu';
+    await t.type('MTEXT', '0,40', 'Columns', 'Static', '2', '10', '20', '100,0');
+    await flush();
+    const [mt] = t.all('mtext');
+    expect(mt.columns).toMatchObject({ mode: 'static', count: 2, width: 45, gutter: 10, height: 20 });
+  });
+
+  it('annotative style asks paper height and ANNOTSCALE rescales', async () => {
+    t.drawing.transaction('Style', () => {
+      t.drawing.setTable('textStyles', 'Anno', { name: 'Anno', font: 'sans', height: 0, widthFactor: 1, oblique: 0, annotative: true });
+      t.drawing.setHeader({ textStyle: 'Anno', annotScale: 2 });
+    });
+    let calls = 0;
+    t.ed.editText = async () => (++calls === 1 ? 'Note' : null);
+    await t.type('TEXT', '0,0', '10', '');
+    await flush();
+    const [txt] = t.all('text');
+    expect(txt.annotative).toBe(true);
+    expect(txt.paperH).toBe(10);
+    expect(txt.h).toBe(5);
+    await t.type('ANNOTSCALE', '4');
+    await flush();
+    expect(t.drawing.header.annotScale).toBe(4);
+    expect(t.drawing.get(txt.id).h).toBe(2.5);
+  });
 });
 
 describe('editing commands', () => {

@@ -153,6 +153,7 @@ export function defaultHeader() {
     textStyle: 'Standard',
     dimStyle: 'Standard',
     textHeight: 2.5,
+    annotScale: 1,
     pdmode: 0,
     pdsize: 0,
     nextId: 1,

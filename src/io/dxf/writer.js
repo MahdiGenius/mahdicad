@@ -82,14 +82,20 @@ export function encodeString(s, caret = false) {
   return out;
 }
 
-/** Encode plain text as MTEXT content ('\n' becomes \P, braces and backslashes escaped). */
+/** Encode MTEXT content ('\n' becomes \P, braces/backslashes escaped, except the formatting codes layout renders: \H..; \L \l \O \o \K \k). */
 export function encodeMtext(s) {
   s = s == null ? '' : String(s);
   let out = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     const c = s.charCodeAt(i);
-    if (ch === '\\') out += '\\\\';
+    if (ch === '\\') {
+      const m = s.slice(i).match(/^\\H\d+(?:\.\d+)?x?;|^\\[LOKlok]/);
+      if (m) {
+        out += m[0];
+        i += m[0].length - 1;
+      } else out += '\\\\';
+    }
     else if (ch === '{') out += '\\{';
     else if (ch === '}') out += '\\}';
     else if (ch === '\n') out += '\\P';
@@ -1074,10 +1080,10 @@ class DxfWriter {
 
   mtext(e, owner, handle) {
     this.common('MTEXT', e, owner, handle);
-    this.mtextBody(e.x, e.y, e.h, e.width, ATTACH[e.attach] ?? 1, e.value, e.style, e.rot, e.lineSpacing);
+    this.mtextBody(e.x, e.y, e.h, e.width, ATTACH[e.attach] ?? 1, e.value, e.style, e.rot, e.lineSpacing, e.columns);
   }
 
-  mtextBody(x, y, h, width, attach, value, style, rot, spacing) {
+  mtextBody(x, y, h, width, attach, value, style, rot, spacing, columns) {
     this.g(100, 'AcDbMText');
     this.pt(10, x, y);
     this.n(40, +h > 0 ? +h : +this.hdr.textHeight || 2.5);
@@ -1095,6 +1101,13 @@ class DxfWriter {
     this.pt(11, Math.cos(a), Math.sin(a));
     this.i(73, 1);
     this.n(44, +spacing > 0 ? +spacing : 1);
+    if (columns && typeof columns === 'object') {
+      this.i(75, columns.mode === 'dynamic' ? 2 : 1);
+      this.i(76, Math.max(1, Math.round(columns.count || 1)));
+      this.n(77, +columns.width > 0 ? +columns.width : 0);
+      this.n(78, +columns.gutter > 0 ? +columns.gutter : 0);
+      this.n(79, +columns.height > 0 ? +columns.height : 0);
+    }
   }
 
   leader(e, owner) {

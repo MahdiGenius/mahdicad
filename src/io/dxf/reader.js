@@ -192,9 +192,11 @@ function skipTo(s, i, ch) {
 }
 
 /**
- * Plain text of an MTEXT string: paragraph breaks become '\n', formatting
- * codes (\f \H \C \W \Q \T \A \p ...) and grouping braces are removed,
- * stacked fractions become 'a/b'. %% codes stay.
+ * Text of an MTEXT string: paragraph breaks become '\n', formatting codes
+ * the layout cannot use (\f \C \W \Q \T \A \p ...) and grouping braces are
+ * removed, stacked fractions become 'a/b'. The subset the layout renders
+ * (height \H and underline/overline/strike toggles) is preserved, as are
+ * %% codes (the text decodes them).
  */
 export function stripMtext(s) {
   if (s.indexOf('\\') < 0 && s.indexOf('{') < 0 && s.indexOf('}') < 0 && s.indexOf('%%') < 0 && s.indexOf('^') < 0) {
@@ -252,8 +254,17 @@ export function stripMtext(s) {
         case 'o':
         case 'K':
         case 'k':
+          out += '\\' + d;
           i += 2;
           break;
+        case 'H':
+        case 'h': {
+          const e = skipTo(s, i + 2, ';');
+          const body = s.slice(i + 2, e);
+          if (/^\d+(?:\.\d+)?x?$/i.test(body)) out += '\\H' + body + ';';
+          i = e + 1;
+          break;
+        }
         case 'S': {
           const e = skipTo(s, i + 2, ';');
           const body = s.slice(i + 2, e);
@@ -266,8 +277,6 @@ export function stripMtext(s) {
         }
         case 'f':
         case 'F':
-        case 'H':
-        case 'h':
         case 'C':
         case 'c':
         case 'T':
@@ -1766,7 +1775,12 @@ class DxfParser {
       dy = 0,
       has11 = false,
       ls = 1,
-      handle = '';
+      handle = '',
+      colType = 0,
+      colCount = 1,
+      colW = 0,
+      colGutter = 0,
+      colH = 0;
     const codes = R.codes;
     const vals = R.vals;
     for (let i = 0; i < R.end; i++) {
@@ -1815,6 +1829,21 @@ class DxfParser {
         case 44:
           ls = num(v) || 1;
           break;
+        case 75:
+          colType = int(v);
+          break;
+        case 76:
+          colCount = int(v);
+          break;
+        case 77:
+          colW = num(v);
+          break;
+        case 78:
+          colGutter = num(v);
+          break;
+        case 79:
+          colH = num(v);
+          break;
       }
     }
     if (has11 && (dx !== 0 || dy !== 0)) rot = Math.atan2(dy, dx);
@@ -1831,6 +1860,9 @@ class DxfParser {
     e.width = w > 0 ? w : 0;
     e.attach = ATTACH[att - 1] ?? 'tl';
     e.lineSpacing = ls;
+    if (colType === 1 || colType === 2) {
+      e.columns = { mode: colType === 2 ? 'dynamic' : 'static', count: Math.max(1, colCount || 1), width: colW > 0 ? colW : 0, gutter: colGutter > 0 ? colGutter : 0, height: colH > 0 ? colH : 0 };
+    }
     this.add(cont, e);
     if (handle) this.mtextByHandle.set(handle.trim().toUpperCase(), { cont, e });
   }

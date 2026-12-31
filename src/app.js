@@ -1792,6 +1792,7 @@ export class App {
             rot: e.rot || 0,
             multiline: e.type === 'mtext',
             width: e.width,
+            columns: e.columns,
             widthFactor: lead ? 1 : e.widthFactor,
             oblique: lead ? 0 : e.oblique,
             halign: lead?.text?.halign ?? e.halign,

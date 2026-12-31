@@ -121,9 +121,12 @@ export const TEXT = {
     const wfStyle = style?.widthFactor > 0 ? style.widthFactor : 1;
     let h, rot, halign = 'left', valign = 'baseline', pos;
     let baseLen = 0;
+    let annotPaper = 0;
+    const annotScale = () => (ed.header.annotScale > 0 ? ed.header.annotScale : 1);
     if (repeatSkip) {
       h = repeat.h;
       rot = repeat.rot;
+      annotPaper = repeat.paperH || 0;
       just = repeat.just;
       const [ha, va] = just.split('|');
       halign = ha;
@@ -145,12 +148,20 @@ export const TEXT = {
       rot = Math.atan2(p2.y - p1.y, p2.x - p1.x);
       pos = p1;
       if (mode === 'fit') {
-        h = await ed.getDistance('Height', { base: p1, default: ed.header.textHeight, rubber: false, noReadout: true });
+        h = await ed.getDistance(style?.annotative ? 'Paper text height' : 'Height', { base: p1, default: style?.annotative ? (style.height > 0 ? style.height : ed.header.textHeight * annotScale()) : ed.header.textHeight, rubber: false, noReadout: true });
         if (typeof h !== 'number' || h <= 0) return;
-        if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+        if (style?.annotative) annotPaper = h;
+        if (style?.annotative) h = annotPaper / annotScale();
+        else if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
       } else {
         h = ed.header.textHeight; // placeholder until a value gives the fit height
       }
+    } else if (style?.annotative) {
+      // Annotative style: ask the paper height and scale it to drawing units.
+      const paperH = await ed.getDistance('Paper text height', { base: p, default: style.height > 0 ? style.height : ed.header.textHeight * annotScale(), rubber: false, noReadout: true });
+      if (typeof paperH !== 'number' || paperH <= 0) return;
+      annotPaper = paperH;
+      h = paperH / annotScale();
     } else {
       h = style?.height > 0 ? style.height : null;
       if (!h) {
@@ -161,6 +172,8 @@ export const TEXT = {
         if (typeof h !== 'number' || h <= 0) return;
         if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
       }
+    }
+    if (mode === 'normal' && !repeatSkip) {
       // Every new text starts unrotated: remembering the last rotation turned a
       // single accidental 180-degree pick into upside-down text forever.
       rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0, rubber: false, noReadout: true });
@@ -177,12 +190,19 @@ export const TEXT = {
     const unitsOf = (v) => measureText(v, 1, wfStyle, style?.font) / wfStyle;
     const hFor = (v) => (mode === 'align' && unitsOf(v) > 0 ? baseLen / unitsOf(v) : h);
     const wfFor = (v) => (mode === 'fit' && unitsOf(v) > 0 ? baseLen / (unitsOf(v) * h) : wfStyle);
+    const below = (pnt, hgt) => ({ x: pnt.x + Math.sin(rot) * hgt * 1.6667, y: pnt.y - Math.cos(rot) * hgt * 1.6667 });
+    // Rows belong to sets (AutoCAD): Enter continues below in the same set,
+    // clicking elsewhere starts a new set there, Tab moves between sets.
+    const sets = [{ pos: { ...pos } }];
+    let setIdx = 0;
+    let endInfo = null;
     for (;;) {
+      const cur = sets[setIdx].pos;
       // New text takes the style's width factor and obliquing, like AutoCAD
       // (Align/Fit replace one of them with the fitted value instead).
       const base = ed.make('text', {
-        x: pos.x,
-        y: pos.y,
+        x: cur.x,
+        y: cur.y,
         h: hFor(''),
         rot,
         value: '',
@@ -191,10 +211,12 @@ export const TEXT = {
         valign,
         widthFactor: wfFor(''),
         oblique: style?.oblique || 0,
+        ...(annotPaper > 0 ? { annotative: true, paperH: annotPaper } : {}),
       });
       const entFor = (v) => ({ ...base, value: v, h: hFor(v), widthFactor: wfFor(v) });
+      endInfo = null;
       const value = await ed.editText({
-        anchor: pos,
+        anchor: cur,
         height: mode === 'align' ? 0 : h,
         rot,
         multiline: false,
@@ -203,6 +225,9 @@ export const TEXT = {
         halign,
         valign,
         font: style?.font,
+        onEnd: (info) => {
+          endInfo = info;
+        },
         boxFor: (v) => layoutText(entFor(v), style).box,
         onChange: (v) => {
           if (!v) return ed.renderer.setPreview([]);
@@ -212,13 +237,26 @@ export const TEXT = {
         },
       });
       ed.renderer.setPreview([]);
+      const ent = value ? entFor(value) : null;
+      if (ent) ed.commit('Text', () => ed.drawing.add(ent));
+      if (mode === 'normal' && ent) {
+        // Remember the line below for Enter-repeat at the next TEXT start.
+        ed._textRepeat = { pos: below(cur, ent.h), h, rot, just, style: ed.header.textStyle, paperH: annotPaper };
+      }
+      if (mode === 'normal' && endInfo?.type === 'click' && Number.isFinite(endInfo.x)) {
+        if (ent) sets[setIdx].pos = below(cur, ent.h);
+        sets.push({ pos: { x: endInfo.x, y: endInfo.y } });
+        setIdx = sets.length - 1;
+        continue;
+      }
+      if (mode === 'normal' && endInfo?.type === 'tab') {
+        if (ent) sets[setIdx].pos = below(cur, ent.h);
+        setIdx = (setIdx + (endInfo.dir || 1) + sets.length) % sets.length;
+        continue;
+      }
       if (!value) return;
-      const ent = entFor(value);
-      ed.commit('Text', () => ed.drawing.add(ent));
-      // Next line goes below, like a typewriter; remember it so pressing
-      // Enter at the next TEXT start point continues under this line.
-      pos = { x: pos.x + Math.sin(rot) * ent.h * 1.6667, y: pos.y - Math.cos(rot) * ent.h * 1.6667 };
-      if (mode === 'normal') ed._textRepeat = { pos: { ...pos }, h, rot, just, style: ed.header.textStyle };
+      // Next line goes below, like a typewriter.
+      sets[setIdx].pos = below(cur, ent.h);
     }
   },
 };
@@ -235,8 +273,10 @@ export const MTEXT = {
     // Like AutoCAD: Height/Justify/Rotation/Line spacing/Style can be changed
     // at the prompts until the opposite corner is picked. The default height
     // is the style's fixed height, else the stored text height.
+    const annotScale = () => (ed.header.annotScale > 0 ? ed.header.annotScale : 1);
     const styleHeight = () => {
       const s = ed.drawing.textStyles.get(ed.header.textStyle);
+      if (s?.annotative) return (s.height > 0 ? s.height : ed.header.textHeight * annotScale()) / annotScale();
       return s?.height > 0 ? s.height : ed.header.textHeight;
     };
     let h = styleHeight();
@@ -244,21 +284,31 @@ export const MTEXT = {
     let attach = null;
     let rot = 0;
     let lineSpacing = 1;
+    let columns = null;
     let b;
     for (;;) {
       b = await ed.getPoint('Opposite corner', {
         base: a,
         rubber: false,
-        options: opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }),
+        options: opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }, { key: 'CO', label: 'Columns', value: 'columns' }),
         preview: (p) => [box(p)],
       });
       if (!b) return;
       if (b.option === 'height') {
-        const v = await ed.getDistance('Height', { default: h });
-        if (typeof v === 'number' && v > 0) {
-          h = v;
-          heightChosen = true;
-          ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+        const stNow = ed.drawing.textStyles.get(ed.header.textStyle);
+        if (stNow?.annotative) {
+          const v = await ed.getDistance('Paper text height', { default: h * annotScale() });
+          if (typeof v === 'number' && v > 0) {
+            h = v / annotScale();
+            heightChosen = true;
+          }
+        } else {
+          const v = await ed.getDistance('Height', { default: h });
+          if (typeof v === 'number' && v > 0) {
+            h = v;
+            heightChosen = true;
+            ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+          }
         }
         continue;
       }
@@ -287,6 +337,22 @@ export const MTEXT = {
         } else if (s) ed.ui.log(`There is no text style named "${s}".`, 'error');
         continue;
       }
+      if (b.option === 'columns') {
+        const mode = await ed.getKeyword('Columns', [
+          { key: 'N', label: 'No columns', value: 'none' },
+          { key: 'S', label: 'Static', value: 'static' },
+          { key: 'D', label: 'Dynamic', value: 'dynamic' },
+        ], columns?.mode);
+        if (mode === 'none') columns = null;
+        else if (mode === 'static' || mode === 'dynamic') {
+          const count = mode === 'static' ? Math.max(1, Math.round((await ed.getNumber('Number of columns', { default: 2, min: 1, max: 20 })) || 2)) : 0;
+          const gutter = await ed.getNumber('Gutter width', { default: 2.5 * h, min: 0 });
+          const colHeight = await ed.getNumber('Column height (0 = auto)', { default: 0, min: 0 });
+          const colWidth = mode === 'dynamic' ? await ed.getNumber('Column width', { default: 12 * h, min: h }) : 0;
+          columns = { mode, count, width: colWidth > 0 ? colWidth : 0, gutter: gutter > 0 ? gutter : 0, height: colHeight > 0 ? colHeight : 0 };
+        }
+        continue;
+      }
       break;
     }
     const width = Math.abs(b.x - a.x);
@@ -300,7 +366,11 @@ export const MTEXT = {
     const x = attach[1] === 'l' ? x0 : attach[1] === 'r' ? x1 : (x0 + x1) / 2;
     const y = attach[0] === 't' ? y1 : attach[0] === 'b' ? y0 : (y0 + y1) / 2;
     const style = ed.drawing.textStyles.get(ed.header.textStyle);
-    const base = ed.make('mtext', { x, y, h, rot, value: '', style: ed.header.textStyle, width, attach, lineSpacing });
+    if (columns && columns.mode === 'static' && !(columns.width > 0)) {
+      const inner = width - columns.gutter * (columns.count - 1);
+      columns = { ...columns, width: inner > 0 ? inner / columns.count : width / columns.count };
+    }
+    const base = ed.make('mtext', { x, y, h, rot, value: '', style: ed.header.textStyle, width, attach, lineSpacing, ...(columns ? { columns } : {}), ...(style?.annotative ? { annotative: true, paperH: h * annotScale() } : {}) });
     const value = await ed.editText({
       anchor: { x, y },
       height: h,
@@ -309,6 +379,7 @@ export const MTEXT = {
       width,
       attach,
       lineSpacing,
+      columns,
       widthFactor: style?.widthFactor > 0 ? style.widthFactor : 1,
       oblique: style?.oblique || 0,
       font: style?.font,
@@ -321,6 +392,24 @@ export const MTEXT = {
     ed.renderer.setPreview([]);
     if (!value) return;
     ed.commit('Multiline text', () => ed.drawing.add({ ...base, value }));
+  },
+};
+
+export const ANNOTSCALE = {
+  name: 'ANNOTSCALE',
+  label: 'Annotation scale',
+  icon: 'text-style',
+  async run(ed) {
+    const cur = ed.header.annotScale > 0 ? ed.header.annotScale : 1;
+    const v = await ed.getNumber('Annotation scale', { default: cur, min: 0.0001 });
+    if (typeof v !== 'number' || !(v > 0) || v === cur) return;
+    ed.commit('Annotation scale', () => {
+      ed.drawing.setHeader({ annotScale: v });
+      for (const e of ed.drawing.entities.values()) {
+        if (e.annotative && e.paperH > 0) ed.drawing.update(e.id, { h: e.paperH / v });
+      }
+    });
+    ed.ui.log(`Annotation scale: ${v}`, 'muted');
   },
 };
 
