@@ -695,33 +695,50 @@
 
 /* Text editor ---------------------------------------------------------------------------- */
 
+/* The in-place text box: sized and transformed onto the drawing by
+   textedit.js (matrix from the text box corners), so it turns, shears and
+   grows with the text itself. Transparent: the letters are the drawing's. */
 .text-editor {
   position: absolute;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 300px;
-  padding: 6px;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  padding: 0;
   border: 1px solid var(--accent);
-  border-radius: var(--r-md);
-  background: var(--bg-elev);
+  background: transparent;
+  transform-origin: 0 0;
 }
 
 .te-field {
-  font-family: var(--font-mono);
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  caret-color: var(--accent);
+  resize: none;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.te-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+textarea.te-field {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
-.te-hint {
-  flex: 1;
-  font-size: var(--fs-xs);
-  color: var(--fg-faint);
+.te-field:focus {
+  outline: none;
+}
+
+.te-field:focus-visible {
+  outline: none;
+}
+
+.te-field::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 /* Welcome notice --------------------------------------------------------------------------- */

@@ -4,26 +4,50 @@ import { TextEditor } from '../src/ui/textedit.js';
 
 globalThis.requestAnimationFrame ??= (cb) => setTimeout(cb, 0);
 
-function openEditor(opts = {}, at = { x: 10, y: 10 }) {
+// A box 10 world units wide per character and 5 tall; the camera is 2 px per
+// world unit, so a 5-high text has a 10 px cap height on screen.
+const boxFor = (v) => {
+  const w = Math.max(0, (v || '').length) * 10;
+  return [0, 0, w, 0, w, 5, 0, 5];
+};
+
+function openEditor(opts = {}, camOpts = {}) {
   const canvasWrap = document.createElement('div');
   canvasWrap.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 700 });
   const overlay = document.createElement('canvas');
   canvasWrap.append(overlay);
   document.body.append(canvasWrap);
+  const at = camOpts.at ?? { x: 10, y: 100 };
   const app = {
     shell: { canvasWrap, overlay },
-    camera: { toScreen: () => at },
+    camera: {
+      scale: 2,
+      toScreen: (x, y) => ({ x: at.x + x * 2, y: at.y - y * 2 }),
+    },
     focusCanvas: () => {},
   };
   const done = [];
-  new TextEditor(app).open({ anchor: { x: 0, y: 0 }, onDone: (v) => done.push(v), ...opts });
+  const changes = [];
+  new TextEditor(app).open({
+    anchor: { x: 0, y: 0 },
+    height: 5,
+    boxFor,
+    onChange: (v) => changes.push(v),
+    onDone: (v) => done.push(v),
+    ...opts,
+  });
   const field = canvasWrap.querySelector('.te-field');
   const key = (k, extra = {}) =>
     field.dispatchEvent(
       new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }),
     );
   const el = canvasWrap.querySelector('.text-editor');
-  return { el, field, key, done };
+  const matrix = () =>
+    el.style.transform
+      .match(/matrix\(([^)]+)\)/)[1]
+      .split(',')
+      .map((n) => parseFloat(n));
+  return { el, field, key, done, changes, matrix, at };
 }
 
 describe('in-place text editor', () => {
@@ -48,22 +72,45 @@ describe('in-place text editor', () => {
     expect(a.done).toEqual(['にほん']);
   });
 
-  it('stays on screen when the insertion point is off screen', () => {
-    for (const at of [
-      { x: -200, y: -80 },
-      { x: 900, y: 1200 },
-    ]) {
-      const { el } = openEditor({}, at);
-      const x = parseFloat(el.style.left),
-        y = parseFloat(el.style.top);
-      expect(x).toBeGreaterThanOrEqual(8);
-      expect(x).toBeLessThanOrEqual(390 - 8);
-      expect(y).toBeGreaterThanOrEqual(8);
-      expect(y).toBeLessThanOrEqual(700 - 8);
-    }
+  it('sits on the drawing at the insertion point, sized like the text', () => {
+    const { el, field, matrix } = openEditor({ initial: 'abcd' });
+    // TL at screen (10, 90); baseline runs +x, box down is +y on screen, so
+    // the typed glyphs stand upright on the drawing.
+    expect(matrix()).toEqual([1, 0, 0, 1, 10, 90]);
+    expect(el.style.width).toBe('80px'); // 40 world units at 2 px each
+    expect(el.style.height).toBe('13px'); // descender..cap: 1.3 heights at 10 px
+    // Font size whose cap height is the 10 px text height (Arimo cap ratio).
+    expect(parseFloat(field.style.fontSize)).toBeCloseTo(10 / (1409 / 2048), 3);
+    // No floating panel furniture: the box is the editor.
+    expect(el.querySelector('.te-bar')).toBeNull();
+    expect(el.querySelector('button')).toBeNull();
   });
 
-  it('stays on the canvas when an on-screen keyboard makes it shorter', () => {
+  it('turns with the text box', () => {
+    const { matrix } = openEditor({
+      initial: 'ab',
+      boxFor: () => [0, 0, 0, 20, -20, 20, -20, 0],
+    });
+    expect(matrix()).toEqual([0, -1, 1, 0, -30, 100]);
+  });
+
+  it('grows while typing and reports each change', () => {
+    const a = openEditor();
+    expect(a.el.style.width).toBe('6px'); // empty: minimum 0.6 heights wide
+    a.field.value = 'abcd';
+    a.field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(a.changes).toEqual(['abcd']);
+    expect(a.el.style.width).toBe('80px');
+    a.key('Escape');
+  });
+
+  it('stays anchored at an off-screen insertion point', () => {
+    const { matrix } = openEditor({ initial: 'ab' }, { at: { x: -200, y: -80 } });
+    expect(matrix()[4]).toBe(-200);
+    expect(matrix()[5]).toBe(-90); // TL is one height (10 px) above BL
+  });
+
+  it('re-places when the canvas is resized (on-screen keyboard)', () => {
     const observers = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -82,21 +129,27 @@ describe('in-place text editor', () => {
       },
     );
     try {
-      const a = openEditor({}, { x: 10, y: 600 });
-      const wrap = a.el.parentElement;
-      Object.defineProperty(a.el, 'offsetHeight', { value: 90 });
-      Object.defineProperty(a.el, 'offsetWidth', { value: 300 });
-      const watching = observers.find((o) => o.targets.includes(wrap));
+      const a = openEditor({ initial: 'ab' });
+      const watching = observers.find((o) => o.targets.includes(a.el.parentElement));
+      expect(watching).toBeTruthy();
+      a.at.x = 50;
+      a.at.y = 300;
       watching.cb();
-      expect(a.el.style.top).toBe('498px');
-      // The keyboard opens: 700 px of canvas become 340.
-      wrap.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 340 });
-      watching.cb();
-      expect(a.el.style.top).toBe('242px');
+      expect(a.matrix()[4]).toBe(50);
+      expect(a.matrix()[5]).toBe(290);
       a.key('Escape');
       expect(watching.targets).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('multiline finishes on Ctrl+Enter only', () => {
+    const a = openEditor({ multiline: true });
+    a.field.value = 'one\ntwo';
+    a.key('Enter');
+    expect(a.done).toEqual([]);
+    a.key('Enter', { ctrlKey: true });
+    expect(a.done).toEqual(['one\ntwo']);
   });
 });

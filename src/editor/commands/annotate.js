@@ -13,6 +13,7 @@ import { drawBands } from '../../core/display.js';
 import { angleOf, loopFromEntity } from './util.js';
 import { tableKey } from '../../core/schema.js';
 import { layoutText, layoutMText } from '../../core/text/layout.js';
+import { buildLeader, dimStyleOf } from '../../core/dims.js';
 
 /** Closed polyline around a text entity's box, for edit previews. */
 export function textFrameEntity(ed, ent) {
@@ -21,6 +22,22 @@ export function textFrameEntity(ed, ent) {
   const pts = [];
   for (let i = 0; i < lay.box.length; i += 2) pts.push(lay.box[i], lay.box[i + 1], 0);
   return ed.make('polyline', { pts, closed: true, width: 0, linetype: 'Continuous' });
+}
+
+/** Closed polyline from a flat world box [BL, BR, TR, TL], for edit previews. */
+export function boxFrameEntity(ed, box) {
+  const pts = [];
+  for (let i = 0; i < box.length; i += 2) pts.push(box[i], box[i + 1], 0);
+  return ed.make('polyline', { pts, closed: true, width: 0, linetype: 'Continuous' });
+}
+
+/** The laid-out text of a leader (geometry + world box), or null when it has none. */
+export function leaderTextLayout(ed, ent) {
+  const ds = dimStyleOf(ed.drawing, ent.style);
+  const g = buildLeader(ent, ds);
+  if (!g.text || !g.text.value) return null;
+  const t = { type: 'text', widthFactor: 1, oblique: 0, ...g.text };
+  return { text: t, box: layoutText(t, ed.drawing.textStyles.get(ds.textStyle)).box };
 }
 
 const JUSTIFY = [
@@ -69,13 +86,16 @@ export const TEXT = {
     const style = ed.drawing.textStyles.get(ed.header.textStyle);
     let h = style?.height > 0 ? style.height : null;
     if (!h) {
-      h = await ed.getDistance('Height', { base: p, default: ed.header.textHeight });
+      // No rubber line or readout here: with the cursor far from the insertion
+      // point they stretch across the screen and only distract from typing
+      // the height (or pressing Enter for the default).
+      h = await ed.getDistance('Height', { base: p, default: ed.header.textHeight, rubber: false, noReadout: true });
       if (typeof h !== 'number' || h <= 0) return;
       if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
     }
     // Every new text starts unrotated: remembering the last rotation turned a
     // single accidental 180-degree pick into upside-down text forever.
-    const rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0 });
+    const rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0, rubber: false, noReadout: true });
     if (typeof rot !== 'number') return;
     const [halign, valign] = just.split('|');
     let pos = p;
@@ -99,10 +119,17 @@ export const TEXT = {
         height: h,
         rot,
         multiline: false,
+        widthFactor: wf,
+        oblique: style?.oblique || 0,
+        halign,
+        valign,
+        font: style?.font,
+        boxFor: (v) => layoutText({ ...base, value: v }, style).box,
         onChange: (v) => {
           if (!v) return ed.renderer.setPreview([]);
-          const ent = { ...base, value: v };
-          ed.renderer.setPreview([ent, textFrameEntity(ed, ent)]);
+          // The editor box itself shows the typed glyphs; the canvas preview
+          // only carries the frame, so nothing is drawn twice.
+          ed.renderer.setPreview([textFrameEntity(ed, { ...base, value: v })]);
         },
       });
       ed.renderer.setPreview([]);
@@ -141,6 +168,7 @@ export const MTEXT = {
     const x = Math.min(a.x, b.x),
       y = Math.max(a.y, b.y);
     const width = Math.abs(b.x - a.x);
+    const style = ed.drawing.textStyles.get(ed.header.textStyle);
     const base = ed.make('mtext', { x, y, h, rot: 0, value: '', style: ed.header.textStyle, width, attach: 'tl', lineSpacing: 1 });
     const value = await ed.editText({
       anchor: { x, y },
@@ -148,10 +176,13 @@ export const MTEXT = {
       rot: 0,
       multiline: true,
       width,
+      widthFactor: style?.widthFactor > 0 ? style.widthFactor : 1,
+      oblique: style?.oblique || 0,
+      font: style?.font,
+      boxFor: (v) => layoutMText({ ...base, value: v }, style).box,
       onChange: (v) => {
         if (!v) return ed.renderer.setPreview([box(b)]);
-        const ent = { ...base, value: v };
-        ed.renderer.setPreview([ent, textFrameEntity(ed, ent)]);
+        ed.renderer.setPreview([textFrameEntity(ed, { ...base, value: v })]);
       },
     });
     ed.renderer.setPreview([]);
@@ -498,7 +529,24 @@ export const LEADER = {
     if (pts.length < 4) return;
     const base = mk(null);
     const end = { x: pts.at(-2), y: pts.at(-1) };
-    const text = await ed.editText({ anchor: end, height: base.h, rot: 0, multiline: false, onChange: (v) => ed.renderer.setPreview([{ ...base, text: v }]) });
+    const boxOf = (v) => (v ? leaderTextLayout(ed, { ...base, text: v })?.box : null);
+    const text = await ed.editText({
+      anchor: end,
+      height: base.h,
+      rot: 0,
+      multiline: false,
+      widthFactor: 1,
+      oblique: 0,
+      halign: end.x >= (pts.at(-4) ?? end.x) ? 'left' : 'right',
+      valign: 'middle',
+      boxFor: boxOf,
+      onChange: (v) => {
+        // The leader line without its text glyphs (the editor box shows those),
+        // plus the frame around the text being typed.
+        const lay = leaderTextLayout(ed, { ...base, text: v });
+        ed.renderer.setPreview(lay ? [{ ...base, text: '' }, boxFrameEntity(ed, lay.box)] : [{ ...base, text: '' }]);
+      },
+    });
     ed.renderer.setPreview([]);
     ed.commit('Leader', () => ed.drawing.add({ ...base, text: text || '' }));
   },

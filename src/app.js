@@ -36,7 +36,8 @@ import { Renderer } from './render/renderer.js';
 import { Overlay } from './editor/overlay.js';
 import { Editor, DEFAULT_SETTINGS, CancelError } from './editor/editor.js';
 import { buildRegistry } from './editor/commands/index.js';
-import { textFrameEntity } from './editor/commands/annotate.js';
+import { textFrameEntity, boxFrameEntity, leaderTextLayout } from './editor/commands/annotate.js';
+import { layoutText, layoutMText } from './core/text/layout.js';
 import { encodeDrawing, decodeDrawing, fileKind, kindExt, baseName, VERSION as NATIVE_VERSION } from './io/native.js';
 import { importDxf, exportDxf, exportDwg } from './io/dxf-client.js';
 import * as storage from './io/storage.js';
@@ -1783,16 +1784,34 @@ export class App {
           ed.clearSelection();
           ed.renderer.setHidden(new Set([id]));
           const pos = e.type === 'leader' ? { x: e.pts.at(-2), y: e.pts.at(-1) } : { x: e.x, y: e.y };
+          const style = e.type === 'leader' ? null : this.doc.drawing.textStyles.get(e.style);
+          const lead = e.type === 'leader' ? leaderTextLayout(ed, e) : null;
           const v = await ed.editText({
-            anchor: pos,
-            height: e.h,
+            anchor: lead?.text ? { x: lead.text.x, y: lead.text.y } : pos,
+            height: lead?.text?.h || e.h,
             rot: e.rot || 0,
             multiline: e.type === 'mtext',
             width: e.width,
+            widthFactor: lead ? 1 : e.widthFactor,
+            oblique: lead ? 0 : e.oblique,
+            halign: lead?.text?.halign ?? e.halign,
+            valign: lead?.text?.valign ?? e.valign,
+            font: style?.font,
+            boxFor: (val) => {
+              if (e.type === 'leader') return val ? leaderTextLayout(ed, { ...e, text: val })?.box : null;
+              const ent = { ...e, value: val };
+              return (e.type === 'mtext' ? layoutMText(ent, style) : layoutText(ent, style)).box;
+            },
             initial: e[key],
             onChange: (val) => {
               const ne = { ...e, [key]: val };
-              ed.renderer.setPreview(e.type === 'leader' ? [ne] : [ne, textFrameEntity(ed, ne)]);
+              if (e.type === 'leader') {
+                const lay = leaderTextLayout(ed, ne);
+                ed.renderer.setPreview(lay ? [{ ...e, text: '' }, boxFrameEntity(ed, lay.box)] : [{ ...e, text: '' }]);
+              } else {
+                // Typed glyphs show in the editor box; the canvas keeps the frame.
+                ed.renderer.setPreview(val ? [textFrameEntity(ed, ne)] : []);
+              }
             },
           });
           ed.renderer.setHidden(new Set());

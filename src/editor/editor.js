@@ -1671,6 +1671,8 @@ export class Editor {
     this._zoomFeedback();
     this.renderer.invalidate();
     this.ui.viewChanged?.();
+    // An in-place text box sits on the drawing: it follows every pan/zoom.
+    this.app?.textEditor?.current?.place?.();
     this._updateCursor(this.cursor.sx, this.cursor.sy);
   }
 
@@ -1892,10 +1894,17 @@ export class Editor {
         }
       }
     }
+    // A quiet measure (text height/rotation) shows only the cursor: no rubber
+    // line, no distance/angle chips and none of the long tracking lines.
+    const quiet = wantsPoint && r.opts.noReadout;
+    if (quiet) {
+      state.tracks = [];
+      state.trackPoints = [];
+    }
     if (wantsPoint && r.opts.base && r.opts.rubber !== false) {
       const b = cam.toScreen(r.opts.base.x, r.opts.base.y);
       state.rubber.push({ x1: b.x, y1: b.y, x2: fs.x, y2: fs.y });
-      if (st.dyn && c.inside) {
+      if (st.dyn && c.inside && !r.opts.noReadout) {
         const d = Math.hypot(c.fx - r.opts.base.x, c.fy - r.opts.base.y);
         const a = Math.atan2(c.fy - r.opts.base.y, c.fx - r.opts.base.x);
         if (d * cam.scale > 20) {
@@ -1913,8 +1922,8 @@ export class Editor {
       const lines = [];
       const typed = this.ui.input();
       lines.push(typed ? `${r.prompt}: ${typed}` : r.prompt);
-      if (this.trackLabel && wantsPoint) lines.push(this.trackLabel);
-      else if (wantsPoint && !r.opts.base) lines.push(`${formatLinear(c.fx, this.header)}, ${formatLinear(c.fy, this.header)}`);
+      if (this.trackLabel && wantsPoint && !r.opts.noReadout) lines.push(this.trackLabel);
+      else if (wantsPoint && !r.opts.base && !r.opts.noReadout) lines.push(`${formatLinear(c.fx, this.header)}, ${formatLinear(c.fy, this.header)}`);
       state.tooltip = { sx: fs.x + 22, sy: fs.y + 30, lines };
     } else if (st.dyn && c.inside && !r && this.ui.input() && !touch) {
       state.tooltip = { sx: c.sx + 22, sy: c.sy + 30, lines: [this.ui.input()] };

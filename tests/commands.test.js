@@ -274,11 +274,43 @@ describe('drawing commands', () => {
     };
     await t.type('TEXT', '0,0', '5', '0');
     await flush();
-    const withFrame = previews.find((p) => p.length === 2);
+    // The editor box shows the glyphs; the canvas preview is the frame alone.
+    const withFrame = previews.find((p) => p.length === 1);
     expect(withFrame).toBeTruthy();
-    expect(withFrame[1].type).toBe('polyline');
-    expect(withFrame[1].closed).toBe(true);
-    expect(withFrame[1].pts).toHaveLength(12);
+    expect(withFrame[0].type).toBe('polyline');
+    expect(withFrame[0].closed).toBe(true);
+    expect(withFrame[0].pts).toHaveLength(12);
+    expect(previews.some((p) => p.some((e) => e.type === 'text'))).toBe(false);
+  });
+
+  it('shows no measuring lines or readouts at the Height and Rotation prompts', async () => {
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    t.ed.cursor.inside = true;
+    const aim = (x, y) => {
+      const s = t.ed.camera.toScreen(x, y);
+      t.ed._updateCursor(s.x, s.y);
+      t.ed.drawOverlay(true);
+      return state;
+    };
+    await t.type('TEXT', '0,0');
+    // Height: the cursor is far away along a polar angle on purpose.
+    let st = aim(100, 2);
+    expect(st.rubber).toEqual([]);
+    expect(st.readouts).toEqual([]);
+    expect(st.tracks).toEqual([]);
+    expect(st.trackPoints).toEqual([]);
+    expect(st.tooltip.lines).toHaveLength(1);
+    await t.type('5');
+    // Rotation: same quiet cursor furniture.
+    st = aim(2, 100);
+    expect(st.rubber).toEqual([]);
+    expect(st.readouts).toEqual([]);
+    expect(st.tracks).toEqual([]);
+    expect(st.tooltip.lines).toHaveLength(1);
+    t.ed.cancel();
+    await flush();
+    expect(t.ed.busy).toBe(false);
   });
 
   it('picks text by clicking inside its box and frames it when selected', async () => {
