@@ -291,7 +291,36 @@ export const MTEXT = {
         base: a,
         rubber: false,
         options: opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }, { key: 'CO', label: 'Columns', value: 'columns' }),
-        preview: (p) => [box(p)],
+        // AutoCAD shows the boundary box with sample abc text and a flow
+        // arrow while the opposite corner is picked — not just a line.
+        preview: (p) => {
+          const bx0 = Math.min(a.x, p.x),
+            bx1 = Math.max(a.x, p.x),
+            by0 = Math.min(a.y, p.y),
+            by1 = Math.max(a.y, p.y);
+          const cx = (bx0 + bx1) / 2,
+            cy = (by0 + by1) / 2;
+          const alen = Math.min(bx1 - bx0, by1 - by0) * 0.18;
+          const arrow = ed.make('polyline', {
+            pts: [cx, cy + alen / 2, 0, cx, cy - alen / 2, 0, cx - alen * 0.28, cy - alen / 2 + alen * 0.38, 0, cx, cy - alen / 2, 0, cx + alen * 0.28, cy - alen / 2 + alen * 0.38, 0],
+            closed: false,
+            width: 0,
+            linetype: 'Continuous',
+          });
+          const sample = ed.make('text', {
+            x: bx0 + h * 0.15,
+            y: by1 - h * 0.1,
+            h,
+            rot: 0,
+            value: 'abc',
+            style: ed.header.textStyle,
+            halign: 'left',
+            valign: 'top',
+            widthFactor: 1,
+            oblique: 0,
+          });
+          return [box(p), sample, arrow];
+        },
       });
       if (!b) return;
       if (b.option === 'height') {

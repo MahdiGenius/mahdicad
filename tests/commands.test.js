@@ -302,6 +302,9 @@ describe('drawing commands', () => {
     expect(st.tracks).toEqual([]);
     expect(st.trackPoints).toEqual([]);
     expect(st.tooltip.lines).toHaveLength(1);
+    // The picked point itself is free too: no polar/magnet axis locking.
+    expect(t.ed.cursor.fx).toBeCloseTo(100, 6);
+    expect(t.ed.cursor.fy).toBeCloseTo(2, 6);
     await t.type('5');
     // Rotation: same quiet cursor furniture.
     st = aim(2, 100);
@@ -309,6 +312,8 @@ describe('drawing commands', () => {
     expect(st.readouts).toEqual([]);
     expect(st.tracks).toEqual([]);
     expect(st.tooltip.lines).toHaveLength(1);
+    expect(t.ed.cursor.fx).toBeCloseTo(2, 6);
+    expect(t.ed.cursor.fy).toBeCloseTo(100, 6);
     t.ed.cancel();
     await flush();
     expect(t.ed.busy).toBe(false);
@@ -407,6 +412,18 @@ describe('drawing commands', () => {
     expect([mt.x, mt.y]).toEqual([20, 0]);
     expect(seen[0].attach).toBe('br');
     expect(seen[0].lineSpacing).toBe(2);
+  });
+
+  it('mtext opposite-corner preview is the abc box, not just a line', async () => {
+    await t.type('MTEXT', '0,20');
+    const preview = t.ed.request.opts.preview({ x: 20, y: 0 });
+    expect(preview).toHaveLength(3);
+    expect(preview[0].type).toBe('polyline');
+    expect(preview[0].closed).toBe(true);
+    const sample = preview.find((e) => e.type === 'text');
+    expect(sample.value).toBe('abc');
+    t.ed.cancel();
+    await flush();
   });
 
   it('mtext justification follows the first corner by default', async () => {

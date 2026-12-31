@@ -1321,15 +1321,20 @@ export class Editor {
           this._acquire(findSnap(this.drawing, ids, w.x, w.y, ap, new Set(['end']), base));
         } else this._acquire(null);
       }
+      // A quiet measure (text Height/Rotation) measures to the free cursor:
+      // polar/object tracking must not bend the picked point onto an axis.
+      const quiet = !!r.opts.noReadout;
       if (!snapped) {
         if (st.snap) {
           const g = st.snapSpacing || 10;
           fx = Math.round(fx / g) * g;
           fy = Math.round(fy / g) * g;
         }
-        const t = this._track(base, fx, fy);
-        fx = t.x;
-        fy = t.y;
+        if (!quiet) {
+          const t = this._track(base, fx, fy);
+          fx = t.x;
+          fy = t.y;
+        }
       } else if (base && this.angleLock !== null) {
         // A typed <angle lock wins: the snap only sets the distance along it.
         const t = this._track(base, fx, fy);
@@ -1337,9 +1342,13 @@ export class Editor {
         fy = t.y;
       }
       // Alignment magnet: resist at the x (or y) of an existing endpoint, so
-      // the new segment meets the old geometry squarely. A snap override or a
-      // typed angle lock asks for something specific: leave those alone.
-      if (!snapped && base && !r.opts.noSnap && !this.snapOverride && this.angleLock === null && (st.osnap || st.otrack || st.polar || st.ortho)) {
+      // the new segment meets the old geometry squarely while drawing. It
+      // never applies while moving existing objects (grip edits, MOVE & co.)
+      // or on a quiet measure: there the point must follow the cursor freely,
+      // diagonally included, instead of locking onto an axis line.
+      const editCmds = ['GRIPEDIT', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'STRETCH'];
+      const noMagnet = quiet || editCmds.includes(this.active?.def?.name || '');
+      if (!noMagnet && !snapped && base && !r.opts.noSnap && !this.snapOverride && this.angleLock === null && (st.osnap || st.otrack || st.polar || st.ortho)) {
         const m = this._magnet(base, fx, fy);
         if (m) {
           fx = m.x;

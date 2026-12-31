@@ -131,6 +131,21 @@ describe('alignment magnet while drawing', () => {
     expect([seg.x1, seg.y1, seg.x2, seg.y2]).toEqual([60, 30, 20, 30]);
   });
 
+  it('does not axis-lock while moving an existing object', async () => {
+    t = setup();
+    t.add({ type: 'line', x1: 0, y1: 0, x2: 40, y2: 0 });
+    t.add({ type: 'line', x1: 40, y1: 0, x2: 40, y2: 40 });
+    t.ed.setSelection([2]);
+    await t.type('MOVE');
+    t.clickWorld(40, 40);
+    await flush();
+    // Near the corner x=0 where the drawing magnet would lock fx (as in the
+    // LINE test above): a move point must follow the cursor freely in x.
+    const s = t.S(2, 41.5);
+    t.mouse('pointermove', s.x, s.y);
+    expect(t.ed.cursor.fx).toBeCloseTo(2, 9);
+  });
+
   it('leaves a deliberate diagonal alone when nothing is near to align with', async () => {
     t = setup();
     t.add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
