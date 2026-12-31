@@ -82,9 +82,11 @@ export const DEFAULT_SETTINGS = {
   osnap: true,
   osnapModes: DEFAULT_SNAPS,
   ortho: false,
-  polar: true,
+  // AutoCAD leaves Polar Tracking (F10) and Object Snap Tracking (F11) off
+  // until the user turns them on; points then follow the cursor freely.
+  polar: false,
   polarInc: 90,
-  otrack: true,
+  otrack: false,
   grid: true,
   snap: false,
   snapSpacing: 10,
@@ -1346,7 +1348,7 @@ export class Editor {
       // never applies while moving existing objects (grip edits, MOVE & co.)
       // or on a quiet measure: there the point must follow the cursor freely,
       // diagonally included, instead of locking onto an axis line.
-      const editCmds = ['GRIPEDIT', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'STRETCH'];
+      const editCmds = ['GRIPEDIT', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'STRETCH', 'TEXT', 'MTEXT'];
       const noMagnet = quiet || editCmds.includes(this.active?.def?.name || '');
       if (!noMagnet && !snapped && base && !r.opts.noSnap && !this.snapOverride && this.angleLock === null && (st.osnap || st.otrack || st.polar || st.ortho)) {
         const m = this._magnet(base, fx, fy);
@@ -1934,7 +1936,10 @@ export class Editor {
       const lines = [];
       const typed = this.ui.input();
       lines.push(typed ? `${r.prompt}: ${typed}` : r.prompt);
-      if (this.trackLabel && wantsPoint && !r.opts.noReadout) lines.push(this.trackLabel);
+      if (r.opts.boxDims && wantsPoint && r.opts.base) {
+        // Live box size (AutoCAD's dynamic width × height at the cursor).
+        lines.push(`${formatLinear(Math.abs(c.fx - r.opts.base.x), this.header)} × ${formatLinear(Math.abs(c.fy - r.opts.base.y), this.header)}`);
+      } else if (this.trackLabel && wantsPoint && !r.opts.noReadout) lines.push(this.trackLabel);
       else if (wantsPoint && !r.opts.base && !r.opts.noReadout) lines.push(`${formatLinear(c.fx, this.header)}, ${formatLinear(c.fy, this.header)}`);
       state.tooltip = { sx: fs.x + 22, sy: fs.y + 30, lines };
     } else if (st.dyn && c.inside && !r && this.ui.input() && !touch) {

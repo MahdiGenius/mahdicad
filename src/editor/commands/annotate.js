@@ -267,11 +267,8 @@ export const MTEXT = {
   label: 'Multiline text',
   icon: 'mtext',
   async run(ed) {
-    const a = await ed.getPoint('First corner of the text box');
-    if (!a || a.option) return;
-    const box = (b) => ed.make('polyline', { pts: [a.x, a.y, 0, b.x, a.y, 0, b.x, b.y, 0, a.x, b.y, 0], closed: true, width: 0, linetype: 'Continuous' });
-    // Like AutoCAD: Height/Justify/Rotation/Line spacing/Style can be changed
-    // at the prompts until the opposite corner is picked. The default height
+    // Like AutoCAD: Height/Justify/Rotation/Line spacing/Style/Columns can be
+    // changed at the prompts, starting at the first corner. The default height
     // is the style's fixed height, else the stored text height.
     const annotScale = () => (ed.header.annotScale > 0 ? ed.header.annotScale : 1);
     const styleHeight = () => {
@@ -285,45 +282,9 @@ export const MTEXT = {
     let rot = 0;
     let lineSpacing = 1;
     let columns = null;
-    let b;
-    for (;;) {
-      b = await ed.getPoint('Opposite corner', {
-        base: a,
-        rubber: false,
-        options: opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }, { key: 'CO', label: 'Columns', value: 'columns' }),
-        // AutoCAD shows the boundary box with sample abc text and a flow
-        // arrow while the opposite corner is picked — not just a line.
-        preview: (p) => {
-          const bx0 = Math.min(a.x, p.x),
-            bx1 = Math.max(a.x, p.x),
-            by0 = Math.min(a.y, p.y),
-            by1 = Math.max(a.y, p.y);
-          const cx = (bx0 + bx1) / 2,
-            cy = (by0 + by1) / 2;
-          const alen = Math.min(bx1 - bx0, by1 - by0) * 0.18;
-          const arrow = ed.make('polyline', {
-            pts: [cx, cy + alen / 2, 0, cx, cy - alen / 2, 0, cx - alen * 0.28, cy - alen / 2 + alen * 0.38, 0, cx, cy - alen / 2, 0, cx + alen * 0.28, cy - alen / 2 + alen * 0.38, 0],
-            closed: false,
-            width: 0,
-            linetype: 'Continuous',
-          });
-          const sample = ed.make('text', {
-            x: bx0 + h * 0.15,
-            y: by1 - h * 0.1,
-            h,
-            rot: 0,
-            value: 'abc',
-            style: ed.header.textStyle,
-            halign: 'left',
-            valign: 'top',
-            widthFactor: 1,
-            oblique: 0,
-          });
-          return [box(p), sample, arrow];
-        },
-      });
-      if (!b) return;
-      if (b.option === 'height') {
+    const optionList = opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }, { key: 'CO', label: 'Columns', value: 'columns' });
+    const handleOption = async (option, base) => {
+      if (option === 'height') {
         const stNow = ed.drawing.textStyles.get(ed.header.textStyle);
         if (stNow?.annotative) {
           const v = await ed.getDistance('Paper text height', { default: h * annotScale() });
@@ -339,24 +300,16 @@ export const MTEXT = {
             ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
           }
         }
-        continue;
-      }
-      if (b.option === 'justify') {
+      } else if (option === 'justify') {
         const j = await ed.getKeyword('Justification', ATTACH, attach);
         if (j) attach = j;
-        continue;
-      }
-      if (b.option === 'rotation') {
-        const v = await ed.getAngle('Rotation angle of text', { base: a, default: rot, rubber: false, noReadout: true });
+      } else if (option === 'rotation') {
+        const v = await ed.getAngle('Rotation angle of text', { base: base || { x: 0, y: 0 }, default: rot, rubber: false, noReadout: true });
         if (typeof v === 'number') rot = v;
-        continue;
-      }
-      if (b.option === 'linespacing') {
+      } else if (option === 'linespacing') {
         const v = await ed.getNumber('Line spacing factor', { default: lineSpacing, min: 0.25, max: 4 });
         if (typeof v === 'number' && v > 0) lineSpacing = v;
-        continue;
-      }
-      if (b.option === 'style') {
+      } else if (option === 'style') {
         const names = [...ed.drawing.textStyles.keys()];
         const s = await ed.getString(`Text style name (${names.join(', ')})`, { default: ed.header.textStyle });
         const key = s ? tableKey(ed.drawing.textStyles, s) : null;
@@ -364,9 +317,7 @@ export const MTEXT = {
           ed.commit('Text style', () => ed.drawing.setHeader({ textStyle: key }));
           if (!heightChosen) h = styleHeight();
         } else if (s) ed.ui.log(`There is no text style named "${s}".`, 'error');
-        continue;
-      }
-      if (b.option === 'columns') {
+      } else if (option === 'columns') {
         const mode = await ed.getKeyword('Columns', [
           { key: 'N', label: 'No columns', value: 'none' },
           { key: 'S', label: 'Static', value: 'static' },
@@ -380,6 +331,94 @@ export const MTEXT = {
           const colWidth = mode === 'dynamic' ? await ed.getNumber('Column width', { default: 12 * h, min: h }) : 0;
           columns = { mode, count, width: colWidth > 0 ? colWidth : 0, gutter: gutter > 0 ? gutter : 0, height: colHeight > 0 ? colHeight : 0 };
         }
+      }
+    };
+    // AutoCAD shows the sample abc attached to the cursor from the very first
+    // corner prompt on. Keep it legible on screen even at a far zoom.
+    const cursorSample = (p) => {
+      const sc = ed.camera?.scale || 1;
+      const sh = Math.min(Math.max(h, 12 / sc), 64 / sc);
+      return ed.make('text', {
+        x: p.x + sh * 0.15,
+        y: p.y - sh * 0.1,
+        h: sh,
+        rot: 0,
+        value: 'abc',
+        style: ed.header.textStyle,
+        halign: 'left',
+        valign: 'top',
+        widthFactor: 1,
+        oblique: 0,
+      });
+    };
+    let a;
+    for (;;) {
+      const p = await ed.getPoint('First corner of the text box', { options: optionList, preview: (cur) => [cursorSample(cur)] });
+      if (!p) return;
+      if (p.option) {
+        await handleOption(p.option, null);
+        continue;
+      }
+      a = p;
+      break;
+    }
+    const box = (b) => ed.make('polyline', { pts: [a.x, a.y, 0, b.x, a.y, 0, b.x, b.y, 0, a.x, b.y, 0], closed: true, width: 0, linetype: 'Continuous' });
+    let b;
+    for (;;) {
+      b = await ed.getPoint('Opposite corner', {
+        base: a,
+        rubber: false,
+        boxDims: true,
+        options: optionList,
+        // AutoCAD shows the boundary box with sample abc text and a flow
+        // arrow while the opposite corner is picked — not just a line.
+        preview: (p) => {
+          const bx0 = Math.min(a.x, p.x),
+            bx1 = Math.max(a.x, p.x),
+            by0 = Math.min(a.y, p.y),
+            by1 = Math.max(a.y, p.y);
+          const cx = (bx0 + bx1) / 2,
+            cy = (by0 + by1) / 2;
+          const alen = Math.min(bx1 - bx0, by1 - by0) * 0.18;
+          // Hollow downward flow arrow, drawn like AutoCAD's MTEXT box.
+          const ah = alen / 2,
+            aw = alen * 0.32,
+            sw = alen * 0.11;
+          const arrow = ed.make('polyline', {
+            pts: [
+              cx - sw, cy + ah, 0,
+              cx + sw, cy + ah, 0,
+              cx + sw, cy - ah * 0.1, 0,
+              cx + aw, cy - ah * 0.1, 0,
+              cx, cy - ah, 0,
+              cx - aw, cy - ah * 0.1, 0,
+              cx - sw, cy - ah * 0.1, 0,
+            ],
+            closed: true,
+            width: 0,
+            linetype: 'Continuous',
+          });
+          // Sample glyphs at the text height, but never below a legible size
+          // on screen (zoomed far out they would vanish, and so would the box).
+          const sampleH = Math.max(h, Math.min(12 / (ed.camera?.scale || 1), (by1 - by0) * 0.25 || h));
+          const sample = ed.make('text', {
+            x: bx0 + sampleH * 0.15,
+            y: by1 - sampleH * 0.1,
+            h: sampleH,
+            rot: 0,
+            value: 'abc',
+            style: ed.header.textStyle,
+            halign: 'left',
+            valign: 'top',
+            widthFactor: 1,
+            oblique: 0,
+          });
+          return [box(p), sample, arrow];
+        },
+      });
+      if (!b) return;
+      if (b.option) {
+        await handleOption(b.option, a);
         continue;
       }
       break;

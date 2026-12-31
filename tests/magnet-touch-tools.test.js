@@ -73,8 +73,16 @@ describe('alignment magnet while drawing', () => {
     t.ed.detach();
   });
 
+  it('starts with Polar and Object Snap Tracking off, like AutoCAD', () => {
+    t = setup();
+    expect(t.ed.settings.osnap).toBe(true);
+    expect(t.ed.settings.polar).toBe(false);
+    expect(t.ed.settings.otrack).toBe(false);
+  });
+
   it('mouse: the third side of a square resists at the first corner x', async () => {
     t = setup();
+    t.ed.settings.polar = true; // polar + magnet land the exact corner
     t.add({ type: 'line', x1: 0, y1: 0, x2: 40, y2: 0 });
     t.add({ type: 'line', x1: 40, y1: 0, x2: 40, y2: 40 });
     await t.type('LINE');
@@ -95,6 +103,7 @@ describe('alignment magnet while drawing', () => {
 
   it('touch: the third side resists at the corner and buzzes when it catches', async () => {
     t = setup();
+    t.ed.settings.polar = true;
     t.add({ type: 'line', x1: 0, y1: 0, x2: 40, y2: 0 });
     t.add({ type: 'line', x1: 40, y1: 0, x2: 40, y2: 40 });
     await t.type('LINE');
@@ -115,6 +124,7 @@ describe('alignment magnet while drawing', () => {
 
   it('resists where the new line crosses an existing line', async () => {
     t = setup();
+    t.ed.settings.polar = true;
     t.add({ type: 'line', x1: 20, y1: 0, x2: 20, y2: 50 });
     await t.type('LINE');
     t.clickWorld(60, 30);
@@ -144,6 +154,17 @@ describe('alignment magnet while drawing', () => {
     const s = t.S(2, 41.5);
     t.mouse('pointermove', s.x, s.y);
     expect(t.ed.cursor.fx).toBeCloseTo(2, 9);
+  });
+
+  it('does not axis-lock the MTEXT opposite corner onto existing geometry', async () => {
+    t = setup();
+    t.add({ type: 'line', x1: 0, y1: 0, x2: 40, y2: 0 });
+    await t.type('MTEXT', '0,20');
+    // Near the endpoint x = 0 where the drawing magnet would lock fx.
+    const s = t.S(2, 30);
+    t.mouse('pointermove', s.x, s.y);
+    expect(t.ed.cursor.fx).toBeCloseTo(2, 9);
+    expect(t.ed.cursor.fy).toBeCloseTo(30, 9);
   });
 
   it('leaves a deliberate diagonal alone when nothing is near to align with', async () => {

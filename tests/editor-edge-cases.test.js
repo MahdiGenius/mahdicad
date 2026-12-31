@@ -263,6 +263,17 @@ describe('double click on a grip', () => {
     expect(t.ed.busy).toBe(false);
     expect(t.drawing.get(1)).toMatchObject({ x2: 20, y2: 5 });
   });
+
+  it('stretches a grip freely on a nearly horizontal drag when Polar Tracking is off', async () => {
+    add({ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0 });
+    t.ed.setSelection([1]);
+    await click(10, 0);
+    // 0.5 units above the horizontal is 2 px: the old default Polar Tracking
+    // snapped this back onto the horizontal line and made text move on rails.
+    await click(20, 0.5);
+    expect(t.ed.busy).toBe(false);
+    expect(t.drawing.get(1)).toMatchObject({ x2: 20, y2: 0.5 });
+  });
 });
 
 describe('in-place text editing', () => {
@@ -296,6 +307,7 @@ describe('in-place text editing', () => {
 
 describe('dynamic input tooltip', () => {
   it('drops the polar readout once the cursor snaps to an object off the tracking line', async () => {
+    t.ed.settings.polar = true;
     let state = null;
     t.ed.overlay.draw = (s) => (state = s);
     add({ type: 'line', x1: 20, y1: 10, x2: 40, y2: 30 });
@@ -316,6 +328,7 @@ describe('dynamic input tooltip', () => {
 
 describe('object snap tracking points', () => {
   it('stay acquired while the cursor rests on them, and clear on a second visit', async () => {
+    t.ed.settings.otrack = true;
     add({ type: 'line', x1: 20, y1: 10, x2: 40, y2: 30 });
     await t.type('LINE');
     const at = t.ed.camera.toScreen(20.2, 10.1);

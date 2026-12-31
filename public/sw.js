@@ -10,7 +10,7 @@
  *   POST share-target files shared to the app, handed to the page
  *   cross-origin      untouched
  */
-const CACHE = 'mahdicad-shell-v1';
+const CACHE = 'mahdicad-shell-v2';
 const SHARE_CACHE = 'mahdicad-share';
 const SHARE_PATH = '__shared';
 const SHELL = ['./', './index.html', './manifest.json', './favicon.ico', './icons/icon-192.png', './fonts/AmiriArabic.ttf', './fonts/ArimoLatin.ttf'];

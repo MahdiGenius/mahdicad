@@ -415,6 +415,9 @@ describe('drawing commands', () => {
   });
 
   it('mtext opposite-corner preview is the abc box, not just a line', async () => {
+    let state = null;
+    t.ed.overlay.draw = (s) => (state = s);
+    t.ed.cursor.inside = true;
     await t.type('MTEXT', '0,20');
     const preview = t.ed.request.opts.preview({ x: 20, y: 0 });
     expect(preview).toHaveLength(3);
@@ -422,8 +425,34 @@ describe('drawing commands', () => {
     expect(preview[0].closed).toBe(true);
     const sample = preview.find((e) => e.type === 'text');
     expect(sample.value).toBe('abc');
+    // Sample glyphs stay legible on screen even when the text height is small.
+    expect(sample.h).toBeGreaterThan(2.5);
+    // Live width × height at the cursor, like AutoCAD's dynamic input.
+    const s = t.ed.camera.toScreen(30, 5);
+    t.ed._updateCursor(s.x, s.y);
+    t.ed.drawOverlay(true);
+    expect(state.tooltip.lines.join(' ')).toContain('×');
+    expect(state.tooltip.lines.join(' ')).toContain('30.0000');
     t.ed.cancel();
     await flush();
+  });
+
+  it('mtext offers its options and abc cursor sample from the first corner', async () => {
+    t.ed.editText = async () => 'Body';
+    await t.type('MTEXT');
+    expect(t.ed.request?.prompt).toBe('First corner of the text box');
+    expect(t.ed.request.options.map((o) => o.label)).toEqual(['Height', 'Justify', 'Rotation', 'Line spacing', 'Style', 'Columns']);
+    const sample = t.ed.request.opts.preview({ x: 10, y: 10 })[0];
+    expect(sample.type).toBe('text');
+    expect(sample.value).toBe('abc');
+    // Sample glyphs remain legible on screen at any zoom.
+    expect(sample.h * t.ed.camera.scale).toBeGreaterThanOrEqual(11.9);
+    // Options work before the corners are picked, as in AutoCAD.
+    await t.type('Rotation', '30', '0,20', '20,0');
+    await flush();
+    const [mt] = t.all('mtext');
+    expect(mt.value).toBe('Body');
+    expect(mt.rot).toBeCloseTo(Math.PI / 6, 6);
   });
 
   it('mtext justification follows the first corner by default', async () => {

@@ -180,10 +180,23 @@ export class TextEditor {
       // back out of the box, which spans descender..cap = 1.3 heights.
       const capPx = (opts.height > 0 ? opts.height : hFull > 0 ? hFull / (1.3 * scale) : 1) * scale;
       const fontPx = Math.max(1, capPx / CAP_RATIO);
+      // Keep the editor readable, like AutoCAD's legible-size display: scale
+      // the whole box up (or down) instead of changing the drawing's size.
+      // Touch screens need 16 px so iOS does not zoom the page on focus.
+      let k = 1;
+      try {
+        const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+        if (fontPx < 16 && coarse) k = 16 / fontPx;
+        else if (fontPx < 14) k = 14 / fontPx;
+        else if (fontPx > 260) k = 260 / fontPx;
+      } catch {
+        /* keep k = 1 */
+      }
       // Local box size: divide the width by the width factor so the affine
       // below stretches the typed glyphs exactly like layout stretches them.
+      // Empty and zoomed far out, the box still gets a visible minimum width.
       const wf = wfFor(field.value);
-      let w0 = Math.max(wFull / wf, 0.6 * capPx);
+      let w0 = Math.max(wFull / wf, 0.6 * capPx, k > 1 ? 24 / k : 0);
       let h0 = Math.max(hFull, 1.3 * capPx);
       if (wFull < 1e-9) bx = screenDir(rot, w0 * wf);
       if (hFull < 1e-9) by = { x: Math.sin(rot) * h0, y: Math.cos(rot) * h0 };
@@ -202,18 +215,6 @@ export class TextEditor {
         const rightEdge = Math.max(tl.x + bx.x + by.x, tl.x + by.x);
         if (bx.x > 0 && rightEdge > wrapW - 4 && rightEdge - bx.x < wrapW - 4) w0 *= Math.max(0.15, Math.min(1, (wrapW - 4 - (rightEdge - bx.x)) / bx.x));
         else if (bx.x < 0 && rightEdge < 4 && rightEdge - bx.x > 4) w0 *= Math.max(0.15, Math.min(1, (4 - (rightEdge - bx.x)) / bx.x));
-      }
-      // Keep the editor readable, like AutoCAD's legible-size display: scale
-      // the whole box up (or down) instead of changing the drawing's size.
-      // Touch screens need 16 px so iOS does not zoom the page on focus.
-      let k = 1;
-      try {
-        const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-        if (fontPx < 16 && coarse) k = 16 / fontPx;
-        else if (fontPx < 14) k = 14 / fontPx;
-        else if (fontPx > 260) k = 260 / fontPx;
-      } catch {
-        /* keep k = 1 */
       }
       const a = (bx.x / (wFull >= 1e-9 ? wFull / wf : w0)) * k;
       const b = (bx.y / (wFull >= 1e-9 ? wFull / wf : w0)) * k;

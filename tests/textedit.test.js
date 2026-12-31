@@ -153,6 +153,15 @@ describe('in-place text editor', () => {
     expect(matrix()[0]).toBeCloseTo(14 / fontPx, 3);
   });
 
+  it('keeps a visible minimum width when zoomed far out', () => {
+    const { el, matrix } = openEditor({ initial: '', height: 1, boxFor: () => [0, 0, 0, 0, 0, 5, 0, 5] });
+    const fontPx = 2 / (1409 / 2048);
+    const k = 14 / fontPx;
+    // Rendered box is at least ~24 px wide instead of a 6 px sliver.
+    expect(parseFloat(el.style.width)).toBeCloseTo(24 / k, 3);
+    expect(matrix()[0]).toBeCloseTo(k, 3);
+  });
+
   it('accepts a width factor that depends on the typed value', () => {
     const { el, matrix } = openEditor({
       initial: 'abcd',
