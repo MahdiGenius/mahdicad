@@ -144,6 +144,26 @@ describe('in-place text editor', () => {
     }
   });
 
+  it('scales tiny text up to a readable editor size', () => {
+    // Height 1 at 2 px/unit: a 2 px cap height, far below readable (and
+    // below iOS's 16 px focus-zoom threshold).
+    const { matrix, field } = openEditor({ initial: 'ab', height: 1 });
+    const fontPx = 2 / (1409 / 2048);
+    expect(parseFloat(field.style.fontSize)).toBeCloseTo(fontPx, 3);
+    expect(matrix()[0]).toBeCloseTo(14 / fontPx, 3);
+  });
+
+  it('accepts a width factor that depends on the typed value', () => {
+    const { el, matrix } = openEditor({
+      initial: 'abcd',
+      widthFactor: (v) => Math.max(1, v.length / 2),
+    });
+    // Box is 80 px wide on screen; at factor 2 the field is 40 px and the
+    // affine stretches it back to the box.
+    expect(el.style.width).toBe('40px');
+    expect(matrix()[0]).toBe(2);
+  });
+
   it('multiline finishes on Ctrl+Enter only', () => {
     const a = openEditor({ multiline: true });
     a.field.value = 'one\ntwo';

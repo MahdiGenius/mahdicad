@@ -61,7 +61,12 @@ export class TextEditor {
     const anchor = opts.anchor || { x: 0, y: 0 };
     const height = opts.height > 0 ? opts.height : 1;
     const rot = opts.rot || 0;
-    const wf = opts.widthFactor > 0 ? opts.widthFactor : 1;
+    // The width factor may depend on the value (TEXT Fit computes it from the
+    // typed length), so it is resolved per placement rather than once here.
+    const wfFor = (v) => {
+      const w = typeof opts.widthFactor === 'function' ? opts.widthFactor(v) : opts.widthFactor;
+      return w > 0 ? w : 1;
+    };
     const lineSpacing = opts.lineSpacing > 0 ? opts.lineSpacing : 1;
     const field = opts.multiline
       ? h('textarea.te-field', { rows: 1, 'aria-label': 'Text', spellcheck: 'true', dir: 'auto' })
@@ -87,12 +92,12 @@ export class TextEditor {
         const ent = opts.multiline
           ? {
               type: 'mtext', x: anchor.x, y: anchor.y, h: height, rot, value, width: opts.width || 0,
-              attach: opts.attach || 'tl', lineSpacing, widthFactor: wf, oblique: opts.oblique || 0,
+              attach: opts.attach || 'tl', lineSpacing, widthFactor: wfFor(value), oblique: opts.oblique || 0,
             }
           : {
               type: 'text', x: anchor.x, y: anchor.y, h: height, rot, value,
               halign: opts.halign || 'left', valign: opts.valign || 'baseline',
-              widthFactor: wf, oblique: opts.oblique || 0,
+              widthFactor: wfFor(value), oblique: opts.oblique || 0,
             };
         const lay = opts.multiline ? layoutMText(ent, opts.font) : layoutText(ent, opts.font);
         return lay.box;
@@ -135,6 +140,7 @@ export class TextEditor {
       const fontPx = Math.max(1, capPx / CAP_RATIO);
       // Local box size: divide the width by the width factor so the affine
       // below stretches the typed glyphs exactly like layout stretches them.
+      const wf = wfFor(field.value);
       let w0 = Math.max(wFull / wf, 0.6 * capPx);
       let h0 = Math.max(hFull, 1.3 * capPx);
       if (wFull < 1e-9) bx = screenDir(rot, w0 * wf);
@@ -155,11 +161,15 @@ export class TextEditor {
         if (bx.x > 0 && rightEdge > wrapW - 4 && rightEdge - bx.x < wrapW - 4) w0 *= Math.max(0.15, Math.min(1, (wrapW - 4 - (rightEdge - bx.x)) / bx.x));
         else if (bx.x < 0 && rightEdge < 4 && rightEdge - bx.x > 4) w0 *= Math.max(0.15, Math.min(1, (4 - (rightEdge - bx.x)) / bx.x));
       }
-      // On touch screens a field smaller than 16 px makes iOS zoom the page on
-      // focus: scale the whole box up instead (the drawing keeps its size).
+      // Keep the editor readable, like AutoCAD's legible-size display: scale
+      // the whole box up (or down) instead of changing the drawing's size.
+      // Touch screens need 16 px so iOS does not zoom the page on focus.
       let k = 1;
       try {
-        if (fontPx < 16 && typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) k = 16 / fontPx;
+        const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+        if (fontPx < 16 && coarse) k = 16 / fontPx;
+        else if (fontPx < 14) k = 14 / fontPx;
+        else if (fontPx > 260) k = 260 / fontPx;
       } catch {
         /* keep k = 1 */
       }

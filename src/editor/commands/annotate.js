@@ -12,7 +12,7 @@ import { insertMatrix } from '../../core/tessellate.js';
 import { drawBands } from '../../core/display.js';
 import { angleOf, loopFromEntity } from './util.js';
 import { tableKey } from '../../core/schema.js';
-import { layoutText, layoutMText } from '../../core/text/layout.js';
+import { layoutText, layoutMText, measureText } from '../../core/text/layout.js';
 import { buildLeader, dimStyleOf } from '../../core/dims.js';
 
 /** Closed polyline around a text entity's box, for edit previews. */
@@ -44,7 +44,12 @@ const JUSTIFY = [
   { key: 'L', label: 'Left', value: 'left|baseline' },
   { key: 'C', label: 'Center', value: 'center|baseline' },
   { key: 'R', label: 'Right', value: 'right|baseline' },
-  { key: 'M', label: 'Middle', value: 'center|middle' },
+  { key: 'A', label: 'Align', value: 'align' },
+  { key: 'F', label: 'Fit', value: 'fit' },
+  // Middle centres on the whole text including descenders; MC on the cap
+  // height. Both are stored as center|middle (as in DXF): Middle only
+  // shifts the insertion point AutoCAD-style at creation time.
+  { key: 'M', label: 'Middle', value: 'center|midall' },
   { key: 'TL', label: 'Top left', value: 'left|top' },
   { key: 'TC', label: 'Top center', value: 'center|top' },
   { key: 'TR', label: 'Top right', value: 'right|top' },
@@ -56,6 +61,19 @@ const JUSTIFY = [
   { key: 'BR', label: 'Bottom right', value: 'right|bottom' },
 ];
 
+/** MTEXT attachment keywords, as offered at its Justify prompt. */
+const ATTACH = [
+  { key: 'TL', label: 'Top left', value: 'tl' },
+  { key: 'TC', label: 'Top center', value: 'tc' },
+  { key: 'TR', label: 'Top right', value: 'tr' },
+  { key: 'ML', label: 'Middle left', value: 'ml' },
+  { key: 'MC', label: 'Middle center', value: 'mc' },
+  { key: 'MR', label: 'Middle right', value: 'mr' },
+  { key: 'BL', label: 'Bottom left', value: 'bl' },
+  { key: 'BC', label: 'Bottom center', value: 'bc' },
+  { key: 'BR', label: 'Bottom right', value: 'br' },
+];
+
 export const TEXT = {
   name: 'TEXT',
   aliases: ['DT', 'DTEXT'],
@@ -63,13 +81,29 @@ export const TEXT = {
   icon: 'text',
   async run(ed) {
     let just = ed.textJustify ?? 'left|baseline';
+    // Enter at the start point repeats under the last line (AutoCAD): only
+    // straight after TEXT, and only for the ordinary justifications.
+    const repeat = ed._textRepeat && just !== 'align' && just !== 'fit' ? ed._textRepeat : null;
+    let mode = just === 'align' ? 'align' : just === 'fit' ? 'fit' : 'normal';
+    let repeatSkip = false;
     let p;
     for (;;) {
       p = await ed.getPoint(`Start point of text (justify: ${JUSTIFY.find((j) => j.value === just)?.label ?? 'Left'})`, { options: opts('Justify', 'Style') });
+      if (!p && repeat) {
+        repeatSkip = true;
+        p = { ...repeat.pos };
+        break;
+      }
       if (!p) return;
       if (p.option === 'justify') {
         const j = await ed.getKeyword('Justification', JUSTIFY, just);
         if (j) just = ed.textJustify = j;
+        mode = just === 'align' ? 'align' : just === 'fit' ? 'fit' : 'normal';
+        // Align/Fit continue with their baseline endpoints, no start point.
+        if (mode !== 'normal') {
+          p = null;
+          break;
+        }
         continue;
       }
       if (p.option === 'style') {
@@ -83,60 +117,108 @@ export const TEXT = {
       }
       break;
     }
-    const style = ed.drawing.textStyles.get(ed.header.textStyle);
-    let h = style?.height > 0 ? style.height : null;
-    if (!h) {
-      // No rubber line or readout here: with the cursor far from the insertion
-      // point they stretch across the screen and only distract from typing
-      // the height (or pressing Enter for the default).
-      h = await ed.getDistance('Height', { base: p, default: ed.header.textHeight, rubber: false, noReadout: true });
-      if (typeof h !== 'number' || h <= 0) return;
-      if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+    const style = ed.drawing.textStyles.get(repeatSkip ? repeat.style : ed.header.textStyle) ?? ed.drawing.textStyles.get(ed.header.textStyle);
+    const wfStyle = style?.widthFactor > 0 ? style.widthFactor : 1;
+    let h, rot, halign = 'left', valign = 'baseline', pos;
+    let baseLen = 0;
+    if (repeatSkip) {
+      h = repeat.h;
+      rot = repeat.rot;
+      just = repeat.just;
+      const [ha, va] = just.split('|');
+      halign = ha;
+      valign = va === 'midall' ? 'middle' : va;
+      pos = p;
+    } else if (mode !== 'normal') {
+      // Align/Fit: two baseline endpoints give the orientation and length.
+      // Align scales the height to fit; Fit keeps the prompted height and
+      // condenses/stretches the width to fit (both computed per typed line).
+      const p1 = p ?? (await ed.getPoint('Specify first endpoint of text baseline'));
+      if (!p1 || p1.option) return;
+      const p2 = await ed.getPoint('Specify second endpoint of text baseline', {
+        base: p1,
+        preview: (cur) => [ed.make('polyline', { pts: [p1.x, p1.y, 0, cur.x, cur.y, 0], closed: false, width: 0, linetype: 'Continuous' })],
+      });
+      if (!p2 || p2.option) return;
+      baseLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (!(baseLen > 0)) return;
+      rot = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+      pos = p1;
+      if (mode === 'fit') {
+        h = await ed.getDistance('Height', { base: p1, default: ed.header.textHeight, rubber: false, noReadout: true });
+        if (typeof h !== 'number' || h <= 0) return;
+        if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+      } else {
+        h = ed.header.textHeight; // placeholder until a value gives the fit height
+      }
+    } else {
+      h = style?.height > 0 ? style.height : null;
+      if (!h) {
+        // No rubber line or readout here: with the cursor far from the insertion
+        // point they stretch across the screen and only distract from typing
+        // the height (or pressing Enter for the default).
+        h = await ed.getDistance('Height', { base: p, default: ed.header.textHeight, rubber: false, noReadout: true });
+        if (typeof h !== 'number' || h <= 0) return;
+        if (h !== ed.header.textHeight) ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
+      }
+      // Every new text starts unrotated: remembering the last rotation turned a
+      // single accidental 180-degree pick into upside-down text forever.
+      rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0, rubber: false, noReadout: true });
+      if (typeof rot !== 'number') return;
+      const [ha, va] = just.split('|');
+      halign = ha;
+      valign = va === 'midall' ? 'middle' : va;
+      pos = p;
+      // Middle: the picked point is the midpoint of all the text including
+      // descenders (0.35h above the baseline), MC's is the cap midpoint
+      // (0.5h). Both store as center|middle, so shift the insertion point.
+      if (va === 'midall') pos = { x: p.x - Math.sin(rot) * 0.15 * h, y: p.y + Math.cos(rot) * 0.15 * h };
     }
-    // Every new text starts unrotated: remembering the last rotation turned a
-    // single accidental 180-degree pick into upside-down text forever.
-    const rot = await ed.getAngle('Rotation angle of text', { base: p, default: 0, rubber: false, noReadout: true });
-    if (typeof rot !== 'number') return;
-    const [halign, valign] = just.split('|');
-    let pos = p;
+    const unitsOf = (v) => measureText(v, 1, wfStyle, style?.font) / wfStyle;
+    const hFor = (v) => (mode === 'align' && unitsOf(v) > 0 ? baseLen / unitsOf(v) : h);
+    const wfFor = (v) => (mode === 'fit' && unitsOf(v) > 0 ? baseLen / (unitsOf(v) * h) : wfStyle);
     for (;;) {
-      // New text takes the style's width factor and obliquing, like AutoCAD.
-      const wf = style?.widthFactor > 0 ? style.widthFactor : 1;
+      // New text takes the style's width factor and obliquing, like AutoCAD
+      // (Align/Fit replace one of them with the fitted value instead).
       const base = ed.make('text', {
         x: pos.x,
         y: pos.y,
-        h,
+        h: hFor(''),
         rot,
         value: '',
         style: ed.header.textStyle,
         halign,
         valign,
-        widthFactor: wf,
+        widthFactor: wfFor(''),
         oblique: style?.oblique || 0,
       });
+      const entFor = (v) => ({ ...base, value: v, h: hFor(v), widthFactor: wfFor(v) });
       const value = await ed.editText({
         anchor: pos,
-        height: h,
+        height: mode === 'align' ? 0 : h,
         rot,
         multiline: false,
-        widthFactor: wf,
+        widthFactor: mode === 'fit' ? (v) => wfFor(v) : wfStyle,
         oblique: style?.oblique || 0,
         halign,
         valign,
         font: style?.font,
-        boxFor: (v) => layoutText({ ...base, value: v }, style).box,
+        boxFor: (v) => layoutText(entFor(v), style).box,
         onChange: (v) => {
           if (!v) return ed.renderer.setPreview([]);
           // The editor box itself shows the typed glyphs; the canvas preview
           // only carries the frame, so nothing is drawn twice.
-          ed.renderer.setPreview([textFrameEntity(ed, { ...base, value: v })]);
+          ed.renderer.setPreview([textFrameEntity(ed, entFor(v))]);
         },
       });
       ed.renderer.setPreview([]);
       if (!value) return;
-      ed.commit('Text', () => ed.drawing.add({ ...base, value }));
-      // Next line goes below, like a typewriter.
-      pos = { x: pos.x + Math.sin(rot) * h * 1.6667, y: pos.y - Math.cos(rot) * h * 1.6667 };
+      const ent = entFor(value);
+      ed.commit('Text', () => ed.drawing.add(ent));
+      // Next line goes below, like a typewriter; remember it so pressing
+      // Enter at the next TEXT start point continues under this line.
+      pos = { x: pos.x + Math.sin(rot) * ent.h * 1.6667, y: pos.y - Math.cos(rot) * ent.h * 1.6667 };
+      if (mode === 'normal') ed._textRepeat = { pos: { ...pos }, h, rot, just, style: ed.header.textStyle };
     }
   },
 };
@@ -150,32 +232,83 @@ export const MTEXT = {
     const a = await ed.getPoint('First corner of the text box');
     if (!a || a.option) return;
     const box = (b) => ed.make('polyline', { pts: [a.x, a.y, 0, b.x, a.y, 0, b.x, b.y, 0, a.x, b.y, 0], closed: true, width: 0, linetype: 'Continuous' });
-    let h = ed.header.textHeight;
+    // Like AutoCAD: Height/Justify/Rotation/Line spacing/Style can be changed
+    // at the prompts until the opposite corner is picked. The default height
+    // is the style's fixed height, else the stored text height.
+    const styleHeight = () => {
+      const s = ed.drawing.textStyles.get(ed.header.textStyle);
+      return s?.height > 0 ? s.height : ed.header.textHeight;
+    };
+    let h = styleHeight();
+    let heightChosen = false;
+    let attach = null;
+    let rot = 0;
+    let lineSpacing = 1;
     let b;
     for (;;) {
-      b = await ed.getPoint('Opposite corner', { base: a, rubber: false, options: opts('Height'), preview: (p) => [box(p)] });
+      b = await ed.getPoint('Opposite corner', {
+        base: a,
+        rubber: false,
+        options: opts('Height', 'Justify', 'Rotation', { key: 'LS', label: 'Line spacing', value: 'linespacing' }, { key: 'ST', label: 'Style', value: 'style' }),
+        preview: (p) => [box(p)],
+      });
       if (!b) return;
       if (b.option === 'height') {
         const v = await ed.getDistance('Height', { default: h });
         if (typeof v === 'number' && v > 0) {
           h = v;
+          heightChosen = true;
           ed.commit('Text height', () => ed.drawing.setHeader({ textHeight: h }));
         }
         continue;
       }
+      if (b.option === 'justify') {
+        const j = await ed.getKeyword('Justification', ATTACH, attach);
+        if (j) attach = j;
+        continue;
+      }
+      if (b.option === 'rotation') {
+        const v = await ed.getAngle('Rotation angle of text', { base: a, default: rot, rubber: false, noReadout: true });
+        if (typeof v === 'number') rot = v;
+        continue;
+      }
+      if (b.option === 'linespacing') {
+        const v = await ed.getNumber('Line spacing factor', { default: lineSpacing, min: 0.25, max: 4 });
+        if (typeof v === 'number' && v > 0) lineSpacing = v;
+        continue;
+      }
+      if (b.option === 'style') {
+        const names = [...ed.drawing.textStyles.keys()];
+        const s = await ed.getString(`Text style name (${names.join(', ')})`, { default: ed.header.textStyle });
+        const key = s ? tableKey(ed.drawing.textStyles, s) : null;
+        if (key) {
+          ed.commit('Text style', () => ed.drawing.setHeader({ textStyle: key }));
+          if (!heightChosen) h = styleHeight();
+        } else if (s) ed.ui.log(`There is no text style named "${s}".`, 'error');
+        continue;
+      }
       break;
     }
-    const x = Math.min(a.x, b.x),
-      y = Math.max(a.y, b.y);
     const width = Math.abs(b.x - a.x);
+    const x0 = Math.min(a.x, b.x),
+      x1 = Math.max(a.x, b.x),
+      y0 = Math.min(a.y, b.y),
+      y1 = Math.max(a.y, b.y);
+    // Default justification follows the first corner picked (AutoCAD); the
+    // insertion point is that corner of the rectangle for the chosen attach.
+    if (!attach) attach = (a.y >= b.y ? 't' : 'b') + (a.x <= b.x ? 'l' : 'r');
+    const x = attach[1] === 'l' ? x0 : attach[1] === 'r' ? x1 : (x0 + x1) / 2;
+    const y = attach[0] === 't' ? y1 : attach[0] === 'b' ? y0 : (y0 + y1) / 2;
     const style = ed.drawing.textStyles.get(ed.header.textStyle);
-    const base = ed.make('mtext', { x, y, h, rot: 0, value: '', style: ed.header.textStyle, width, attach: 'tl', lineSpacing: 1 });
+    const base = ed.make('mtext', { x, y, h, rot, value: '', style: ed.header.textStyle, width, attach, lineSpacing });
     const value = await ed.editText({
       anchor: { x, y },
       height: h,
-      rot: 0,
+      rot,
       multiline: true,
       width,
+      attach,
+      lineSpacing,
       widthFactor: style?.widthFactor > 0 ? style.widthFactor : 1,
       oblique: style?.oblique || 0,
       font: style?.font,

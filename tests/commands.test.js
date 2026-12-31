@@ -13,6 +13,7 @@ import { buildRegistry } from '../src/editor/commands/index.js';
 import { areaOf } from '../src/core/geom/index.js';
 import { loopsToRings, pointInRing } from '../src/core/hatch/fill.js';
 import { measureDimension } from '../src/core/dims.js';
+import { measureText } from '../src/core/text/layout.js';
 
 globalThis.requestAnimationFrame ??= (cb) => setTimeout(cb, 0);
 globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
@@ -342,6 +343,78 @@ describe('drawing commands', () => {
     expect(txt.style).toBe('Narrow');
     expect(txt.widthFactor).toBe(0.7);
     expect(txt.oblique).toBe(0.2);
+  });
+
+  it('aligns text between two baseline endpoints', async () => {
+    let calls = 0;
+    t.ed.editText = async () => (++calls === 1 ? 'Note' : null);
+    await t.type('TEXT', 'Justify', 'Align', '0,0', '20,0');
+    await flush();
+    const [txt] = t.all('text');
+    expect(txt.value).toBe('Note');
+    expect(txt.rot).toBeCloseTo(0, 6);
+    expect(txt.h).toBeCloseTo(20 / measureText('Note', 1, 1, 'sans'), 6);
+    expect(txt.x).toBe(0);
+  });
+
+  it('fits text between two endpoints at a fixed height', async () => {
+    let calls = 0;
+    t.ed.editText = async () => (++calls === 1 ? 'Note' : null);
+    await t.type('TEXT', 'Justify', 'Fit', '0,0', '20,0', '5');
+    await flush();
+    const [txt] = t.all('text');
+    expect(txt.h).toBe(5);
+    expect(txt.widthFactor).toBeCloseTo(20 / (measureText('Note', 1, 1, 'sans') * 5), 6);
+  });
+
+  it('middle justification centres including descenders, unlike MC', async () => {
+    await t.type('TEXT', 'Justify', 'Middle', '0,0', '5', '0');
+    await flush();
+    const [txt] = t.all('text');
+    expect(txt.halign).toBe('center');
+    expect(txt.valign).toBe('middle');
+    // Insertion sits 0.15h above the picked point so the whole text
+    // (descender..cap) is centred on it, not just the cap height.
+    expect(txt.y).toBeCloseTo(0.15 * 5, 6);
+  });
+
+  it('enter at the start point continues under the last line', async () => {
+    let calls = 0;
+    t.ed.editText = async () => (++calls <= 2 ? 'Note' : null);
+    await t.type('TEXT', '0,0', '5', '0');
+    await flush();
+    await t.type('TEXT', '');
+    await flush();
+    const texts = t.all('text');
+    expect(texts).toHaveLength(2);
+    expect(texts[1].y).toBeCloseTo(-5 * 1.6667, 4);
+    expect(texts[1].h).toBe(5);
+  });
+
+  it('mtext prompts offer justify, rotation and line spacing', async () => {
+    const seen = [];
+    t.ed.editText = async (opts) => {
+      seen.push(opts);
+      return 'Body';
+    };
+    await t.type('MTEXT', '0,20', 'Justify', 'BR', 'Rotation', '30', 'LS', '2', '20,0');
+    await flush();
+    const [mt] = t.all('mtext');
+    expect(mt.value).toBe('Body');
+    expect(mt.attach).toBe('br');
+    expect(mt.rot).toBeCloseTo(Math.PI / 6, 6);
+    expect(mt.lineSpacing).toBe(2);
+    expect([mt.x, mt.y]).toEqual([20, 0]);
+    expect(seen[0].attach).toBe('br');
+    expect(seen[0].lineSpacing).toBe(2);
+  });
+
+  it('mtext justification follows the first corner by default', async () => {
+    await t.type('MTEXT', '20,0', '0,20');
+    await flush();
+    const [mt] = t.all('mtext');
+    expect(mt.attach).toBe('br');
+    expect([mt.x, mt.y]).toEqual([20, 0]);
   });
 });
 

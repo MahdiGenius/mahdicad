@@ -260,6 +260,9 @@ export class Editor {
     const token = {};
     const active = { def, token, done: null };
     this.active = active;
+    // TEXT's Enter-at-start-point repeat (continue under the last line) is
+    // only offered straight after TEXT itself, like AutoCAD.
+    if (def.name !== 'TEXT') this._textRepeat = null;
     if (!def.noRepeat) this.lastCommand = def.name;
     const drawing = this.drawing;
     const mark = drawing.undoStack.length;
