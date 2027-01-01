@@ -10,10 +10,21 @@
  *   POST share-target files shared to the app, handed to the page
  *   cross-origin      untouched
  */
-const CACHE = 'mahdicad-shell-v2';
+const CACHE = 'mahdicad-shell-v3';
 const SHARE_CACHE = 'mahdicad-share';
 const SHARE_PATH = '__shared';
-const SHELL = ['./', './index.html', './manifest.json', './favicon.ico', './icons/icon-192.png', './fonts/AmiriArabic.ttf', './fonts/ArimoLatin.ttf'];
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.json',
+  './favicon.ico',
+  './icons/icon-192.png',
+  './fonts/AmiriArabic.ttf',
+  './fonts/ArimoLatin.ttf',
+  './vendor/hb/index.mjs',
+  './vendor/hb/harfbuzz.js',
+  './vendor/hb/harfbuzz.wasm',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,7 +40,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SHARE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

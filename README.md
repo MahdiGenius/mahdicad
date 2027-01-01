@@ -154,7 +154,11 @@ MahdiCAD is licensed under the **GNU Affero General Public License v3.0**
 
 Arabic text is set in the **Amiri** font and Latin text in **Arimo** (both
 SIL Open Font License 1.1; see `public/fonts/OFL.txt` and
-`public/fonts/ArimoOFL.txt`).
+`public/fonts/ArimoOFL.txt`). Text shaping uses **HarfBuzz** via the bundled
+[harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs) WebAssembly build
+(`public/vendor/hb/`, MIT License), and bidirectional text uses
+[bidi-js](https://github.com/lojjic/bidi-js) (MIT License). See
+[NOTICE.md](NOTICE.md) for their license notices.
 
 It is based on the open-source **CAD** application from
 [HeyPuter/everything](https://github.com/HeyPuter/everything/tree/main/src/cad)

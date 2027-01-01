@@ -30,7 +30,9 @@ import {
   glyphIndex,
   isArabicFormCp,
 } from './font.js';
-import { getArabicGlyph, getLatinGlyph } from './arabic-font.js';
+import { getArabicGlyph, getLatinGlyph, arabicOutline, latinOutline } from './arabic-font.js';
+import { shapeRun, shapingReady } from './shaping.js';
+import bidiFactory from 'bidi-js';
 
 /** Baseline-to-baseline distance of mtext lines, in text heights. */
 export const LINE_PITCH = 5 / 3;
@@ -56,14 +58,14 @@ export function decodeSpecial(str) {
   });
 }
 
-// Arabic shaping -------------------------------------------------------------
+// Bidi and Arabic shaping -----------------------------------------------------
 // Arabic letters join into contextual forms and read right to left. Shaping
 // turns a logical string into the visual sequence of glyph code points the
-// pen walks left to right: Arabic runs are reversed with each letter replaced
-// by its positional form, lam-alef becomes one ligature glyph, and combining
-// marks keep zero advance (emit anchors them over the previous glyph). The
-// paragraph direction follows the first strong character, like real bidi:
-// a leading Arabic letter makes the whole line right-to-left.
+// pen walks left to right. A small Unicode bidi pass orders runs: the base
+// direction follows the first strong letter, Latin and numbers keep their
+// left-to-right order inside Arabic, neutrals (spaces, punctuation) take the
+// direction of their neighbours, and brackets mirror in right-to-left runs.
+// Combining marks keep zero advance and stay with their base glyph.
 
 const AR_DUAL = new Set(ARABIC_DUAL);
 const AR_RIGHT = new Set(ARABIC_RIGHT);
@@ -76,9 +78,53 @@ const isArLetter = (cp) => AR_DUAL.has(cp) || AR_RIGHT.has(cp) || cp === 0x0621;
 const isArJoining = (cp) => AR_DUAL.has(cp) || AR_RIGHT.has(cp) || cp === AR_TATWEEL;
 const joinsForward = (cp) => AR_DUAL.has(cp) || cp === AR_TATWEEL;
 
-/** Shape one Arabic run (letters, marks, tatweel, punctuation) in logical order. */
-function shapeArabicRun(cps) {
-  const out = [];
+/** Bracket pairs that mirror (visual flip) in right-to-left runs. */
+const MIRROR = new Map([
+  [0x28, 0x29],
+  [0x29, 0x28],
+  [0x5b, 0x5d],
+  [0x5d, 0x5b],
+  [0x7b, 0x7d],
+  [0x7d, 0x7b],
+  [0x3c, 0x3e],
+  [0x3e, 0x3c],
+  [0xab, 0xbb],
+  [0xbb, 0xab],
+  [0x2039, 0x203a],
+  [0x203a, 0x2039],
+]);
+
+/** Latin, Greek, Cyrillic and other left-to-right letters (not Arabic). */
+const isLtrLetter = (cp) =>
+  (cp >= 0x41 && cp <= 0x5a) ||
+  (cp >= 0x61 && cp <= 0x7a) ||
+  (cp >= 0xc0 && cp <= 0x24f && cp !== 0xd7 && cp !== 0xf7) ||
+  (cp >= 0x370 && cp <= 0x3ff) ||
+  (cp >= 0x400 && cp <= 0x4ff) ||
+  (cp >= 0x1e00 && cp <= 0x1eff);
+
+/** Numeric punctuation: keeps "3.14", "1,000", "12:30", "3/4" together. */
+const isNumJoiner = (cp) => cp === 0x2e || cp === 0x2c || cp === 0x3a || cp === 0x2f || cp === 0x66b || cp === 0x66c;
+/** Percent/degree signs attach to the number they follow ("50%", "45°"). */
+const isNumSuffix = (cp) => cp === 0x25 || cp === 0x66a || cp === 0xb0 || cp === 0x2030;
+
+function tokenClass(cp) {
+  if (isArMark(cp)) return 'NSM';
+  if (isNumJoiner(cp) || isNumSuffix(cp)) return 'ON';
+  if (isArabicFormCp(cp) || isArLetter(cp) || cp === AR_TATWEEL || isArPunct(cp)) return 'R';
+  if (isArDigit(cp)) return 'AN';
+  if (cp >= 0x30 && cp <= 0x39) return 'EN';
+  if (isLtrLetter(cp)) return 'L';
+  return 'ON';
+}
+
+/**
+ * Shape Arabic letters into contextual form tokens (logical order). Lam-alef
+ * becomes one ligature token; combining marks pass through as zero-width
+ * mark tokens so the visual reorder keeps them next to their base.
+ */
+function shapeTokens(cps) {
+  const toks = [];
   const prevLetter = (i) => {
     for (let j = i - 1; j >= 0; j--) if (!isArMark(cps[j])) return j;
     return -1;
@@ -90,7 +136,7 @@ function shapeArabicRun(cps) {
   for (let i = 0; i < cps.length; i++) {
     const cp = cps[i];
     if (isArMark(cp)) {
-      out.push(cp);
+      toks.push({ cp, mark: true });
       continue;
     }
     if (cp === 0x0644) {
@@ -98,69 +144,320 @@ function shapeArabicRun(cps) {
       if (j >= 0 && AR_ALEF.has(cps[j])) {
         const p = prevLetter(i);
         const joinsPrev = p >= 0 && joinsForward(cps[p]);
-        out.push(joinsPrev ? LAM_ALEF_FINAL : LAM_ALEF_ISOL);
-        for (let k = i + 1; k < j; k++) if (isArMark(cps[k])) out.push(cps[k]);
+        toks.push({ cp: joinsPrev ? LAM_ALEF_FINAL : LAM_ALEF_ISOL });
+        for (let k = i + 1; k < j; k++) if (isArMark(cps[k])) toks.push({ cp: cps[k], mark: true });
         i = j;
         continue;
       }
     }
     if (!isArLetter(cp)) {
-      out.push(cp); // tatweel and Arabic punctuation keep their own glyphs
+      toks.push({ cp });
       continue;
     }
     if (cp === 0x0621) {
-      out.push(arabForm(cp, 0));
+      toks.push({ cp: arabForm(cp, 0) });
       continue;
     }
     const p = prevLetter(i);
     const n = nextLetter(i);
     const joinsPrev = p >= 0 && joinsForward(cps[p]) && isArJoining(cp);
     const joinsNext = joinsForward(cp) && n >= 0 && isArJoining(cps[n]);
-    out.push(arabForm(cp, joinsPrev && joinsNext ? 3 : joinsPrev ? 1 : joinsNext ? 2 : 0));
+    toks.push({ cp: arabForm(cp, joinsPrev && joinsNext ? 3 : joinsPrev ? 1 : joinsNext ? 2 : 0) });
   }
-  return out;
+  return toks;
 }
 
 /**
  * Turn a decoded string into glyph code points in visual (left-to-right)
- * order, shaping Arabic runs. Already-shaped code points (from font.js form
- * ids, e.g. after a word wrap) pass through untouched, so shaping twice is safe.
+ * order, shaping Arabic runs and resolving bidirectional runs. The line
+ * direction follows the first strong letter (Arabic right-to-left, Latin
+ * left-to-right). Already-shaped code points (from font.js form ids, e.g.
+ * after a word wrap) pass through untouched, so shaping twice is safe.
  */
 export function shapeText(str) {
   const cps = Array.from(String(str ?? ''), (ch) => ch.codePointAt(0));
-  const segs = [];
-  for (const cp of cps) {
-    let type;
-    if (isArabicFormCp(cp)) type = 'other';
-    else if (isArDigit(cp)) type = 'digit';
-    else if (isArLetter(cp) || cp === AR_TATWEEL || isArPunct(cp)) type = 'ar';
-    else if (isArMark(cp) && segs.length && segs.at(-1).type === 'ar') type = 'ar';
-    else type = 'other';
-    const last = segs.at(-1);
-    if (last && last.type === type) last.cps.push(cp);
-    else segs.push({ type, cps: [cp] });
-  }
-  if (!segs.some((s) => s.type === 'ar')) return cps;
+  // Already shaped visual sequence (word-wrap pieces): keep its order.
+  if (cps.some(isArabicFormCp) && !cps.some(isArLetter)) return cps;
+  const toks = shapeTokens(cps);
+  // Base direction: first strong letter (Arabic or Latin); digits/neutrals skip.
   let rtl = false;
-  for (const cp of cps) {
-    if (isArLetter(cp)) {
+  for (const t of toks) {
+    const c = tokenClass(t.cp);
+    if (c === 'L') {
+      rtl = false;
+      break;
+    }
+    if (c === 'R') {
       rtl = true;
       break;
     }
-    if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) break;
   }
-  const shaped = segs.map((s) => (s.type === 'ar' ? { type: s.type, cps: shapeArabicRun(s.cps) } : s));
-  if (rtl) shaped.reverse();
+  const baseCls = rtl ? 'R' : 'L';
+  // Combining marks take the class of the preceding character.
+  let prevCls = baseCls;
+  for (const t of toks) {
+    let c = tokenClass(t.cp);
+    if (c === 'NSM') c = prevCls;
+    t.cls = c;
+    t.raw = c;
+    prevCls = c;
+  }
+  // Neutrals (spaces, punctuation, symbols): same on both sides -> that side;
+  // otherwise (or at the line edges) the line direction. Numbers count as RTL
+  // for this purpose, as in Unicode bidi rule N1. Numeric punctuation and
+  // percent signs next to numbers join that number run instead.
+  const dirOf = (c) => (c === 'L' ? 'L' : c === 'R' || c === 'EN' || c === 'AN' ? 'R' : null);
+  const isNum = (c) => c === 'EN' || c === 'AN';
+  for (let i = 0; i < toks.length; ) {
+    if (toks[i].cls !== 'ON') {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < toks.length && toks[j].cls === 'ON') j++;
+    const beforeRaw = i > 0 ? toks[i - 1].raw : null;
+    const afterRaw = j < toks.length ? toks[j].raw : null;
+    let numCls = null;
+    if (isNum(beforeRaw) && isNum(afterRaw) && toks.slice(i, j).every((t) => isNumJoiner(t.cp))) {
+      numCls = beforeRaw === 'AN' && afterRaw === 'AN' ? 'AN' : 'EN';
+    } else if (j === i + 1 && isNumSuffix(toks[i].cp) && isNum(beforeRaw)) {
+      numCls = beforeRaw;
+    }
+    if (numCls) {
+      for (let k = i; k < j; k++) toks[k].cls = numCls;
+      i = j;
+      continue;
+    }
+    let before = null;
+    for (let k = i - 1; k >= 0; k--) {
+      const d = dirOf(toks[k].cls);
+      if (d) {
+        before = d;
+        break;
+      }
+    }
+    let after = null;
+    for (let k = j; k < toks.length; k++) {
+      const d = dirOf(toks[k].cls);
+      if (d) {
+        after = d;
+        break;
+      }
+    }
+    const left = before || baseCls;
+    const right = after || baseCls;
+    const d = left === right ? left : baseCls;
+    for (let k = i; k < j; k++) toks[k].cls = d;
+    i = j;
+  }
+  // Levels: RTL runs level 1, LTR runs level 2 inside an RTL line (and vice
+  // versa), numbers level 2 in RTL lines so their digits stay left-to-right.
+  for (const t of toks) {
+    if (t.cls === 'R') t.level = 1;
+    else if (t.cls === 'L') t.level = rtl ? 2 : 0;
+    else if (t.cls === 'EN' || t.cls === 'AN') t.level = rtl ? 2 : 0;
+    else t.level = rtl ? 1 : 0;
+  }
+  // UAX #9 rule L2: reverse runs from the highest level down to level 1.
+  const order = toks.slice();
+  let max = 0;
+  for (const t of order) if (t.level > max) max = t.level;
+  for (let lv = max; lv >= 1; lv--) {
+    let i = 0;
+    while (i < order.length) {
+      if (order[i].level < lv) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < order.length && order[j].level >= lv) j++;
+      for (let a = i, b = j - 1; a < b; a++, b--) {
+        const tmp = order[a];
+        order[a] = order[b];
+        order[b] = tmp;
+      }
+      i = j;
+    }
+  }
+  return order.map((t) => (t.level % 2 === 1 && MIRROR.has(t.cp) ? MIRROR.get(t.cp) : t.cp));
+}
+
+// HarfBuzz line shaping -------------------------------------------------------
+// Once HarfBuzz and both bundled fonts are ready, proportional text is shaped
+// with the same OpenType engine the browser uses for the in-place editor, so
+// glyph choice, joining, lam-alef, kerning, ligatures and mark positions match
+// the DOM editor and the font's own design. Before that (and for the mono
+// style) the static presentation-form / stroke fallback above still draws.
+
+const OUTLINES = { arabic: arabicOutline, latin: latinOutline };
+const SHAPED_CACHE_MAX = 3000;
+const shapedCache = new Map();
+let shapedSig = '';
+
+const hbUsable = () => shapingReady() && arabicOutline.loaded() && latinOutline.loaded();
+
+/** Arabic letters, marks, punctuation, digits and private static forms. */
+function isArabicFontCp(cp) {
+  return isArLetter(cp) || cp === AR_TATWEEL || isArPunct(cp) || isArMark(cp) || isArDigit(cp) || isArabicFormCp(cp);
+}
+
+/** Font key for a character, matching the editor stack Arimo then Amiri. */
+function fontKeyFor(cp) {
+  if (isArabicFontCp(cp)) {
+    if (arabicOutline.hasGlyph(cp)) return 'arabic';
+    if (latinOutline.hasGlyph(cp)) return 'latin';
+    return null;
+  }
+  if (latinOutline.hasGlyph(cp)) return 'latin';
+  if (arabicOutline.hasGlyph(cp)) return 'arabic';
+  return null;
+}
+
+const bidi = bidiFactory();
+
+/**
+ * Bidi embedding levels for a logical string, from the full Unicode
+ * Bidirectional Algorithm (bidi-js, UAX #9): auto base direction from the
+ * first strong letter, W/N/I rules for numbers, punctuation and neutrals,
+ * bracket pairs, and explicit embeddings/isolates. This matches what the
+ * browser's DOM editor does (unicode-bidi: plaintext), so the in-place editor
+ * and the canvas lay out mixed Arabic/Latin/number text identically.
+ * Returns tokens in logical order with their resolved levels.
+ */
+function bidiLevels(str) {
+  const s = String(str ?? '');
+  if (!s) return [];
+  let levels;
+  try {
+    levels = bidi.getEmbeddingLevels(s).levels;
+  } catch {
+    return Array.from(s, (ch) => ({ cp: ch.codePointAt(0), level: 0, ch }));
+  }
+  const toks = [];
+  let i = 0;
+  for (const ch of s) {
+    const lv = levels[i] ?? 0;
+    toks.push({ cp: ch.codePointAt(0), level: lv, ch });
+    i += ch.length;
+  }
+  return toks;
+}
+
+/**
+ * Directional runs in visual (left-to-right) order. Each run keeps its
+ * characters in logical order with a direction, ready for HarfBuzz; rule L2
+ * is applied to the order of runs (HarfBuzz reverses within an RTL run, and
+ * mirrors brackets itself, so text is never pre-mirrored here).
+ */
+function visualRuns(str) {
+  const toks = bidiLevels(str);
+  const runs = [];
+  for (const t of toks) {
+    const dir = t.level % 2 === 1 ? 'rtl' : 'ltr';
+    const ch = String.fromCodePoint(t.cp);
+    const last = runs[runs.length - 1];
+    if (last && last.level === t.level && last.dir === dir) last.text += ch;
+    else runs.push({ level: t.level, dir, text: ch });
+  }
+  let max = 0;
+  for (const r of runs) if (r.level > max) max = r.level;
+  for (let lv = max; lv >= 1; lv--) {
+    let i = 0;
+    while (i < runs.length) {
+      if (runs[i].level < lv) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < runs.length && runs[j].level >= lv) j++;
+      for (let a = i, b = j - 1; a < b; a++, b--) {
+        const tmp = runs[a];
+        runs[a] = runs[b];
+        runs[b] = tmp;
+      }
+      i = j;
+    }
+  }
+  return runs;
+}
+
+/** Split one directional run into font sub-runs, kept in logical order. */
+function splitFontRuns(text) {
   const out = [];
-  for (const s of shaped) {
-    if (s.type === 'ar') for (let i = s.cps.length - 1; i >= 0; i--) out.push(s.cps[i]);
-    else out.push(...s.cps);
+  for (const ch of String(text)) {
+    const cp = ch.codePointAt(0);
+    const key = fontKeyFor(cp);
+    const last = out[out.length - 1];
+    if (last && last.key === key) last.text += ch;
+    else out.push({ key, text: ch });
   }
+  return out;
+}
+
+function buildShapedLine(str) {
+  const runs = visualRuns(str);
+  const items = [];
+  let width = 0;
+  for (const run of runs) {
+    const subs = splitFontRuns(run.text);
+    // HarfBuzz reverses an RTL buffer itself; sub-runs of one RTL run are
+    // therefore laid out in reverse logical order, each still shaped RTL.
+    const seq = run.dir === 'rtl' ? subs.slice().reverse() : subs;
+    for (const sub of seq) {
+      if (sub.key) {
+        const shaped = shapeRun(sub.key, sub.text, {
+          dir: run.dir,
+          script: sub.key === 'arabic' ? 'arab' : 'latn',
+          lang: sub.key === 'arabic' ? 'ar' : 'en',
+        });
+        if (!shaped) return null;
+        for (const g of shaped.glyphs) {
+          items.push({ font: sub.key, gid: g.gid, adv: g.adv, x: g.x, y: g.y });
+          width += g.adv;
+        }
+      } else {
+        // Symbols neither bundled font has: draw the stroke glyph at the pen.
+        const cps = Array.from(sub.text, (ch) => ch.codePointAt(0));
+        const ordered = run.dir === 'rtl' ? cps.slice().reverse() : cps;
+        for (const cp of ordered) {
+          const mark = isArMark(cp);
+          const g = glyphIndex(cp);
+          const adv = mark ? 0 : (ADVANCES[g] || 0);
+          items.push({ stroke: cp, adv, x: 0, y: 0 });
+          width += adv;
+        }
+      }
+    }
+  }
+  return { width, items };
+}
+
+/** Shaped line in glyph units, or null when HB/fonts are not ready. */
+function shapedLine(s) {
+  if (!hbUsable()) return null;
+  const sig = `${arabicOutline.version()}:${latinOutline.version()}`;
+  if (sig !== shapedSig) {
+    shapedSig = sig;
+    shapedCache.clear();
+  }
+  if (shapedCache.has(s)) return shapedCache.get(s);
+  let out = null;
+  try {
+    out = buildShapedLine(s);
+  } catch {
+    out = null;
+  }
+  if (shapedCache.size >= SHAPED_CACHE_MAX) shapedCache.delete(shapedCache.keys().next().value);
+  shapedCache.set(s, out);
   return out;
 }
 
 /** Sum of advances of a decoded string in glyph units. */
 function advanceUnits(s, mono) {
+  if (!mono) {
+    const lay = shapedLine(s);
+    if (lay) return lay.width;
+  }
   let w = 0;
   for (const cp of shapeText(s)) {
     if (isArMark(cp)) continue;
@@ -278,6 +575,50 @@ function params(ent, style) {
  * includes the pen position, maps to (a*u + c*v + e, b*u + d*v + f).
  */
 function emit(s, mono, a, b, c, d, e, f, out) {
+  if (!mono) {
+    const lay = shapedLine(s);
+    if (lay) {
+      let pen = 0;
+      for (const item of lay.items) {
+        if (item.font) {
+          const og = OUTLINES[item.font].glyphById(item.gid);
+          if (og && og.rings.length) {
+            const ox = pen + item.x;
+            const oy = item.y;
+            const rings = og.rings.map((ring) => {
+              const pts = new Array(ring.length);
+              for (let i = 0; i < ring.length; i += 2) {
+                const u = ring[i] + ox;
+                const v = ring[i + 1] + oy;
+                pts[i] = a * u + c * v + e;
+                pts[i + 1] = b * u + d * v + f;
+              }
+              return pts;
+            });
+            out.fills.push(rings);
+          }
+          pen += item.adv;
+        } else {
+          const g = glyphIndex(item.stroke);
+          const k1 = GLYPH_STROKES[g + 1];
+          for (let k = GLYPH_STROKES[g]; k < k1; k++) {
+            const j0 = STROKE_STARTS[k],
+              j1 = STROKE_STARTS[k + 1];
+            const pts = new Array(j1 - j0);
+            for (let j = j0, o = 0; j < j1; j += 2, o += 2) {
+              const u = COORDS[j] + pen;
+              const v = COORDS[j + 1];
+              pts[o] = a * u + c * v + e;
+              pts[o + 1] = b * u + d * v + f;
+            }
+            out.strokes.push(pts);
+          }
+          pen += item.adv;
+        }
+      }
+      return;
+    }
+  }
   let pen = 0;
   let prevAdv = 0;
   const items = shapeText(s);
@@ -318,17 +659,19 @@ function emit(s, mono, a, b, c, d, e, f, out) {
         vy = below ? base.bottom - 0.07 - markH - og.top : base.top + 0.07 + markH - og.top;
         sh = pen;
       }
-      const rings = og.rings.map((ring) => {
-        const pts = new Array(ring.length);
-        for (let i = 0; i < ring.length; i += 2) {
-          const u = ring[i] * sc + sh,
-            v = ring[i + 1] + vy;
-          pts[i] = a * u + c * v + e;
-          pts[i + 1] = b * u + d * v + f;
-        }
-        return pts;
-      });
-      out.fills.push(rings);
+      if (og.rings.length) {
+        const rings = og.rings.map((ring) => {
+          const pts = new Array(ring.length);
+          for (let i = 0; i < ring.length; i += 2) {
+            const u = ring[i] * sc + sh,
+              v = ring[i + 1] + vy;
+            pts[i] = a * u + c * v + e;
+            pts[i + 1] = b * u + d * v + f;
+          }
+          return pts;
+        });
+        out.fills.push(rings);
+      }
       if (!mark) {
         prevAdv = mono ? MONO_ADVANCE : og.advance;
         pen += prevAdv;
@@ -466,11 +809,81 @@ export function layoutText(ent, style) {
 const FMT_RE = /\\H\d+(?:\.\d+)?x?;|\\[LOKlok]/g;
 const stripFmt = (s) => s.replace(FMT_RE, '');
 
+/**
+ * Break an overlong word into pieces that fit `limit` (glyph units). With
+ * HarfBuzz the split happens between logical clusters (an Arabic base and its
+ * combining marks stay together) and each piece is measured as it will be
+ * shaped on its own line. The static fallback keeps the visual-cluster split.
+ */
+function breakLongWord(word, mono, limit, eps) {
+  const plain = stripFmt(word);
+  if (!mono && hbUsable()) {
+    const clusters = [];
+    for (const ch of plain) {
+      const cp = ch.codePointAt(0);
+      if (isArMark(cp) && clusters.length) clusters[clusters.length - 1].push(cp);
+      else clusters.push([cp]);
+    }
+    const pieces = [];
+    let cur = [],
+      curW = 0;
+    for (const cl of clusters) {
+      const cand = cur.concat(cl);
+      const w = advanceUnits(String.fromCodePoint(...cand), mono);
+      if (cur.length && w > limit + eps) {
+        pieces.push({ text: String.fromCodePoint(...cur), width: curW });
+        cur = cl.slice();
+        curW = advanceUnits(String.fromCodePoint(...cur), mono);
+      } else {
+        cur = cand;
+        curW = w;
+      }
+    }
+    if (cur.length) pieces.push({ text: String.fromCodePoint(...cur), width: curW });
+    return pieces.length ? pieces : [{ text: '', width: 0 }];
+  }
+  // Fallback: break the shaped visual sequence between non-mark glyphs.
+  const clusters = [];
+  let pending = [];
+  for (const cp of shapeText(plain)) {
+    if (isArMark(cp)) {
+      pending.push(cp);
+      continue;
+    }
+    clusters.push(pending.length ? [...pending, cp] : [cp]);
+    pending = [];
+  }
+  if (pending.length) {
+    if (clusters.length) clusters[clusters.length - 1].push(...pending);
+    else clusters.push(pending);
+  }
+  const cwOf = (cp) => (isArMark(cp) ? 0 : mono ? MONO_ADVANCE : (outlineAdvance(cp) ?? ADVANCES[glyphIndex(cp)]));
+  const pieces = [];
+  let piece = [],
+    pw = 0;
+  for (const cl of clusters) {
+    const cw = cl.reduce((sum, cp) => sum + cwOf(cp), 0);
+    if (piece.length && pw + cw > limit + eps) {
+      pieces.push({ text: String.fromCodePoint(...piece.flat()), width: pw });
+      piece = [];
+      pw = 0;
+    }
+    piece.push(cl);
+    pw += cw;
+  }
+  if (piece.length) pieces.push({ text: String.fromCodePoint(...piece.flat()), width: pw });
+  return pieces.length ? pieces : [{ text: '', width: 0 }];
+}
+
 function wrapLines(str, limit, mono) {
   const texts = [];
   const widths = [];
-  const spaceW = mono ? MONO_ADVANCE : ADVANCES[SPACE_GLYPH];
+  const spaceW = mono ? MONO_ADVANCE : advanceUnits(' ', false);
   const eps = 1e-9;
+  const pushLine = (text) => {
+    texts.push(text);
+    widths.push(advanceUnits(stripFmt(text), mono));
+  };
   for (const para of str.split('\n')) {
     if (!(limit > 0)) {
       texts.push(para);
@@ -491,33 +904,20 @@ function wrapLines(str, limit, mono) {
         // does not start a new line, and the line ends without them.
         if (!word) continue;
         const trimmed = line.replace(/ +$/, '');
-        texts.push(trimmed);
-        widths.push(lw - (line.length - trimmed.length) * spaceW);
+        pushLine(trimmed);
       }
       if (ww > limit + eps) {
-        // Break the word: fill each line with as many glyphs as fit (at least one),
-        // shaping first so an Arabic word breaks between shaped glyphs, never inside one.
-        let piece = [],
-          pw = 0;
-        for (const cp of shapeText(stripFmt(word))) {
-          const cw = isArMark(cp) ? 0 : mono ? MONO_ADVANCE : (outlineAdvance(cp) ?? ADVANCES[glyphIndex(cp)]);
-          if (piece.length && pw + cw > limit + eps) {
-            texts.push(String.fromCodePoint(...piece));
-            widths.push(pw);
-            piece = [];
-            pw = 0;
-          }
-          piece.push(cp);
-          pw += cw;
-        }
-        word = String.fromCodePoint(...piece);
-        ww = pw;
+        const pieces = breakLongWord(word, mono, limit, eps);
+        for (let pi = 0; pi < pieces.length - 1; pi++) pushLine(pieces[pi].text);
+        const last = pieces[pieces.length - 1];
+        word = last.text;
+        ww = last.width;
       }
       line = word;
       lw = ww;
     }
     texts.push(line ?? '');
-    widths.push(lw);
+    widths.push(advanceUnits(stripFmt(line ?? ''), mono));
   }
   return { texts, widths };
 }

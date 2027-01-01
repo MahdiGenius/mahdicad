@@ -14,6 +14,16 @@ import { angleOf, loopFromEntity } from './util.js';
 import { tableKey } from '../../core/schema.js';
 import { layoutText, layoutMText, measureText } from '../../core/text/layout.js';
 import { buildLeader, dimStyleOf } from '../../core/dims.js';
+import { colorCss } from '../../core/colors.js';
+
+/** CSS colour the renderer will draw this entity's text in, for the editor. */
+export function textColorCss(ed, ent) {
+  const d = ed.drawing;
+  const layer = d.layers.get(ent.layer ?? '0') ?? d.layers.get('0');
+  const layerColor = layer?.color ?? 7;
+  const fg = ed.renderer?.theme?.fg ?? [255, 255, 255];
+  return colorCss(ent.color ?? 256, layerColor, `rgb(${fg.join(',')})`);
+}
 
 /** Closed polyline around a text entity's box, for edit previews. */
 export function textFrameEntity(ed, ent) {
@@ -225,6 +235,7 @@ export const TEXT = {
         halign,
         valign,
         font: style?.font,
+        color: textColorCss(ed, base),
         onEnd: (info) => {
           endInfo = info;
         },
@@ -451,6 +462,7 @@ export const MTEXT = {
       widthFactor: style?.widthFactor > 0 ? style.widthFactor : 1,
       oblique: style?.oblique || 0,
       font: style?.font,
+      color: textColorCss(ed, base),
       boxFor: (v) => layoutMText({ ...base, value: v }, style).box,
       onChange: (v) => {
         if (!v) return ed.renderer.setPreview([box(b)]);
@@ -829,6 +841,7 @@ export const LEADER = {
       oblique: 0,
       halign: end.x >= (pts.at(-4) ?? end.x) ? 'left' : 'right',
       valign: 'middle',
+      color: textColorCss(ed, base),
       boxFor: boxOf,
       onChange: (v) => {
         // The leader line without its text glyphs (the editor box shows those),

@@ -17,13 +17,14 @@ import { showLayerMenu } from './ui/combos.js';
 import { pushBack, installBack } from './ui/back.js';
 import { watchInstall, offerInstall, installKind, isStandalone, scheduleInstallReminder } from './ui/install.js';
 import { loadArabicFont, loadLatinFont } from './core/text/arabic-font.js';
+import { loadHarfBuzz } from './core/text/shaping.js';
 import { bindViewportHeight } from './ui/viewport.js';
 import { haptic } from './ui/haptics.js';
 import { colorCss } from './core/colors.js';
 import { PropertiesPalette } from './ui/properties.js';
 import { LayerManager } from './ui/layers.js';
 import { BlockLibrary } from './ui/blocks.js';
-import { TextEditor } from './ui/textedit.js';
+import { TextEditor, preloadEditorFonts } from './ui/textedit.js';
 import { hatchTab } from './ui/hatchtab.js';
 import * as dialogs from './ui/dialogs.js';
 import { Drawing } from './core/drawing.js';
@@ -36,7 +37,7 @@ import { Renderer } from './render/renderer.js';
 import { Overlay } from './editor/overlay.js';
 import { Editor, DEFAULT_SETTINGS, CancelError } from './editor/editor.js';
 import { buildRegistry } from './editor/commands/index.js';
-import { textFrameEntity, boxFrameEntity, leaderTextLayout } from './editor/commands/annotate.js';
+import { textFrameEntity, boxFrameEntity, leaderTextLayout, textColorCss } from './editor/commands/annotate.js';
 import { layoutText, layoutMText } from './core/text/layout.js';
 import { encodeDrawing, decodeDrawing, fileKind, kindExt, baseName, VERSION as NATIVE_VERSION } from './io/native.js';
 import { importDxf, exportDxf, exportDwg } from './io/dxf-client.js';
@@ -205,15 +206,20 @@ export class App {
     if (!this.ownsSession) toast('The app is also open in another tab. Drawings in this tab are not kept for recovery, so save your work.', { timeout: 9000 });
     // A quiet, occasional reminder to install the app (never in the installed app).
     scheduleInstallReminder(this);
-    // Arabic and Latin text are set in real outline fonts (Amiri and Arimo,
-    // small subsets) loaded lazily; until they arrive layout uses the stroke
-    // glyphs, then redraws.
+    // Arabic and Latin text are set in real outline fonts (complete Amiri and
+    // Arimo, bundled offline); until they arrive layout uses the stroke glyphs,
+    // then redraws. The in-place editor uses the same files as web fonts so
+    // its letters and advances match the canvas.
     const rebuildText = () => {
       this.renderer?.rebuildAll();
       this.editor?.drawOverlay();
     };
     loadArabicFont(rebuildText);
     loadLatinFont(rebuildText);
+    // HarfBuzz shapes the canvas text with the same OpenType engine as the
+    // browser's editor; it loads in parallel and redraws when ready.
+    loadHarfBuzz(rebuildText);
+    preloadEditorFonts();
   }
 
   fatal(message, err) {
@@ -1798,6 +1804,7 @@ export class App {
             halign: lead?.text?.halign ?? e.halign,
             valign: lead?.text?.valign ?? e.valign,
             font: style?.font,
+            color: textColorCss(ed, e),
             boxFor: (val) => {
               if (e.type === 'leader') return val ? leaderTextLayout(ed, { ...e, text: val })?.box : null;
               const ent = { ...e, value: val };

@@ -704,7 +704,10 @@
   top: 0;
   z-index: 6;
   padding: 0;
-  border: 1px solid var(--accent);
+  /* Outline drawn inside the box (no layout border) so the glyphs sit exactly
+     where the canvas text sits, with no 1px inset. */
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--accent);
   background: transparent;
   transform-origin: 0 0;
 }
@@ -727,6 +730,16 @@ textarea.te-field {
   overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  /* Each paragraph takes its direction from its own first strong letter,
+     the same rule the canvas layout uses per line. */
+  unicode-bidi: plaintext;
+}
+
+textarea.te-field.te-single {
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .te-field:focus {

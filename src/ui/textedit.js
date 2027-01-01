@@ -14,20 +14,30 @@
 import { h } from './dom.js';
 import { layoutText, layoutMText, LINE_PITCH } from '../core/text/layout.js';
 
-// Arimo (and Arial) metrics: cap height and ascent as fractions of the em.
-// A CSS font size whose cap height matches the text height on screen is
-// therefore capPx / CAP_RATIO.
+// Arimo metrics (the first font in the editor stack, so it sets the line box):
+// cap height, ascent and descent as fractions of the em. A CSS font size
+// whose cap height matches the text height on screen is capPx / CAP_RATIO.
 const CAP_RATIO = 1409 / 2048;
 const ASCENT_RATIO = 1854 / 2048;
+const DESCENT_RATIO = 434 / 2048;
+// Chrome's line-box baseline sits slightly above the pure hhea-metric formula
+// (measured: a quarter of Arimo's 67-unit line gap per em), so nudge the text
+// down by that much to land on the drawing's baseline.
+const BASELINE_NUDGE = 67 / 2048 / 4;
 
 // Register the bundled outline fonts as browser fonts too, so the editor box
-// shows the same letters the drawing will. Same files the PWA already caches.
+// shows the same letters the drawing will. Same files the PWA already caches
+// (and the same ones the canvas layout parses), loaded when the app starts so
+// the first editor already measures with them.
 let fontsReady = false;
+const editorFontLoads = [];
 function ensureEditorFonts() {
-  if (fontsReady) return;
+  if (fontsReady) {
+    return Promise.all(editorFontLoads);
+  }
   fontsReady = true;
   try {
-    if (typeof FontFace === 'undefined' || !document.fonts?.add) return;
+    if (typeof FontFace === 'undefined' || !document.fonts?.add) return Promise.resolve();
     const base = import.meta.env?.BASE_URL || './';
     const url = (p) => `${base.endsWith('/') ? base : `${base}/`}${p}`;
     for (const [family, file] of [
@@ -36,11 +46,17 @@ function ensureEditorFonts() {
     ]) {
       const face = new FontFace(family, `url(${url(file)})`);
       document.fonts.add(face);
-      face.load().catch(() => {});
+      editorFontLoads.push(face.load().catch(() => {}));
     }
   } catch {
     /* the system fallback stack in the field font still works */
   }
+  return Promise.all(editorFontLoads);
+}
+
+/** Warm up the DOM editor fonts (called when the app starts). */
+export function preloadEditorFonts() {
+  return ensureEditorFonts().then(() => document.fonts?.ready).catch(() => {});
 }
 
 /** Tangent basis of world angle rot on screen: (cos, -sin) along the baseline. */
@@ -68,14 +84,33 @@ export class TextEditor {
       return w > 0 ? w : 1;
     };
     const lineSpacing = opts.lineSpacing > 0 ? opts.lineSpacing : 1;
+    // Both single-line and multiline work in a textarea: its text starts at
+    // the content top (an <input> would vertically centre it inside its box),
+    // so the baseline can be placed on the drawing's baseline exactly.
     const field = opts.multiline
       ? h('textarea.te-field', { rows: 1, 'aria-label': 'Text', spellcheck: 'true', dir: 'auto' })
-      : h('input.te-field', { type: 'text', 'aria-label': 'Text', spellcheck: 'true', autocomplete: 'off', dir: 'auto' });
-    field.value = opts.initial ?? '';
+      : h('textarea.te-field.te-single', { rows: 1, wrap: 'off', 'aria-label': 'Text', spellcheck: 'true', dir: 'auto' });
+    field.value = opts.multiline ? (opts.initial ?? '') : String(opts.initial ?? '').replace(/\r?\n/g, ' ');
     field.style.fontFamily =
       opts.font === 'mono'
-        ? "ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace, 'MahdiAmiri', 'MahdiArimo'"
+        ? "'Cascadia Mono', Consolas, Menlo, 'MahdiAmiri', monospace, 'MahdiArimo'"
         : "'MahdiArimo', 'MahdiAmiri', Arial, 'Helvetica Neue', sans-serif";
+    // Same ink colour as the text the drawing will show (layer/entity colour).
+    // Without an explicit colour, match the canvas foreground (white on dark,
+    // black on light) rather than the dimmer UI text colour.
+    const themeFg = app.renderer?.theme?.fg;
+    const canvasFg = Array.isArray(themeFg) ? `rgb(${themeFg.map((v) => Math.round(v)).join(',')})` : 'var(--fg)';
+    field.style.color = opts.color || canvasFg;
+    // Match the canvas layout exactly: both use the fonts' default OpenType
+    // features (kerning, ligatures, Arabic joining), and lines align
+    // physically like the drawing (left/center/right attachment), not by
+    // flipping start/end for right-to-left text.
+    if (opts.multiline) {
+      const ax = (opts.attach || 'tl')[1];
+      field.style.textAlign = ax === 'c' ? 'center' : ax === 'r' ? 'right' : 'left';
+    } else {
+      field.style.textAlign = opts.halign === 'center' ? 'center' : opts.halign === 'right' ? 'right' : 'left';
+    }
     const el = h('div.text-editor', { role: 'dialog', 'aria-label': opts.multiline ? 'Multiline text' : 'Text' }, field);
     app.shell.canvasWrap.append(el);
     // Formatting for the selection (multiline only): the codes the layout
@@ -224,21 +259,23 @@ export class TextEditor {
       el.style.height = `${Math.max(1, h0)}px`;
       el.style.transform = `matrix(${a}, ${b}, ${c}, ${d}, ${tl.x}, ${tl.y})`;
       // Baseline: sits one cap height below the box top, like the real text.
-      // The field is shifted up by the difference (and grown downward) so the
-      // font's ascent box does not push the letters below their baseline.
+      // In a CSS line box the baseline is at
+      //   ascent + (lineHeight - (ascent + descent)) / 2
+      // from the content top. The field is tall with padding (its border box
+      // starts well above the box) so Amiri's tall marks and deep descenders
+      // are never clipped while the first baseline lands exactly on the
+      // drawing's baseline.
       const ascentPx = ASCENT_RATIO * fontPx;
       const pitchPx = LINE_PITCH * capPx * lineSpacing;
-      let marginTop;
-      if (opts.multiline) {
-        field.style.lineHeight = `${pitchPx}px`;
-        marginTop = capPx - ((pitchPx - fontPx) / 2 + ascentPx);
-      } else {
-        field.style.lineHeight = `${fontPx}px`;
-        marginTop = capPx - ascentPx;
-      }
+      const lineHeightPx = opts.multiline ? pitchPx : fontPx;
+      const baselinePx = (lineHeightPx - (ASCENT_RATIO + DESCENT_RATIO) * fontPx) / 2 + ascentPx;
+      const contentTop = capPx - baselinePx + BASELINE_NUDGE * fontPx;
+      const fieldTop = -1.2 * fontPx;
+      field.style.lineHeight = `${lineHeightPx}px`;
       field.style.fontSize = `${fontPx}px`;
-      field.style.marginTop = `${marginTop}px`;
-      field.style.height = `${h0 - marginTop + 0.35 * fontPx}px`;
+      field.style.marginTop = `${fieldTop}px`;
+      field.style.paddingTop = `${Math.max(0, contentTop - fieldTop)}px`;
+      field.style.height = `${h0 - fieldTop + 1.0 * fontPx}px`;
       if (bar) {
         // Sit above the box's top-left corner (below it when there is no room).
         const bw = 230;
@@ -262,8 +299,9 @@ export class TextEditor {
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     resized?.observe(app.shell.canvasWrap);
     // Font faces arriving change the metrics the field was sized with.
+    for (const p of editorFontLoads) p.then(() => !done && place());
     try {
-      document.fonts?.ready?.then?.(() => place());
+      document.fonts?.ready?.then?.(() => !done && place());
     } catch {
       /* ignore */
     }
@@ -304,6 +342,18 @@ export class TextEditor {
       }
     };
     const onFieldInput = () => {
+      // A single-line TEXT set has no line breaks; keep pasted/dropped
+      // newlines as spaces so the field matches the drawing.
+      if (!opts.multiline && /[\r\n]/.test(field.value)) {
+        const s = field.selectionStart ?? field.value.length;
+        const en = field.selectionEnd ?? s;
+        field.value = field.value.replace(/\r?\n/g, ' ');
+        try {
+          field.setSelectionRange(s, en);
+        } catch {
+          /* ignore */
+        }
+      }
       place();
       opts.onChange?.(field.value);
     };
@@ -340,7 +390,19 @@ export class TextEditor {
     requestAnimationFrame(() => {
       if (done) return;
       field.focus();
-      if (opts.initial) field.select?.();
+      if (opts.initial) {
+        field.select?.();
+        // Selecting a long single-line text scrolls the field to the caret at
+        // the end; bring the logical start back into view instead, so editing
+        // opens on the beginning of the text (like the drawing shows it).
+        try {
+          const rtl = getComputedStyle(field).direction === 'rtl';
+          field.scrollLeft = rtl ? -(field.scrollWidth - field.clientWidth) : 0;
+          field.scrollTop = 0;
+        } catch {
+          /* ignore */
+        }
+      }
     });
     if (opts.initial) opts.onChange?.(opts.initial);
     const handle = {

@@ -1,10 +1,14 @@
 /**
  * Lazy-loaded outline (filled) fonts for text layout: Arabic in Amiri and
- * Latin in Arimo (both SIL OFL, subsets in public/fonts). Glyphs come back
- * as flattened contour rings in layout glyph units (x right, y up, origin at
- * the pen position on the baseline), ready to group into filled polygons.
+ * Latin in Arimo (both SIL OFL, complete fonts in public/fonts). Glyphs come
+ * back as flattened contour rings in layout glyph units (x right, y up, origin
+ * at the pen position on the baseline), ready to group into filled polygons.
  * Until a font arrives — or for code points it lacks — layout falls back to
  * the single-stroke glyphs in font.js.
+ *
+ * Glyphs can be fetched by code point (fallback layout) or by glyph id (the
+ * HarfBuzz-shaped path in shaping.js), so contextual forms, ligatures and
+ * mark positioning come from the font exactly as the browser renders them.
  */
 
 function flattenPath(path, scale) {
@@ -64,30 +68,63 @@ function flattenPath(path, scale) {
 /**
  * One lazily loaded outline font.
  *   url    font file under public/
- *   scaleOf(font) -> glyph units per font unit (Amiri: (10/7)/upem so its
- *                    ascenders meet Latin cap height; Latin fonts: 1/capHeight)
+ *   scaleOf(font) -> glyph units per font unit (Amiri: (2048/1409)/upem so
+ *                    both fonts share the editor's em; Latin: 1/capHeight)
  */
 export function createOutlineFont(url, scaleOf) {
   let font = null;
+  let buffer = null;
   let loadPromise = null;
   let scale = 0;
+  let version = 0;
   const cache = new Map();
+  const byId = new Map();
+  const support = new Map();
+  const NO_GLYPH = Object.freeze({ advance: 0, rings: [], top: 0, bottom: 0 });
 
-  async function install(buffer) {
+  function buildGlyph(glyph) {
+    // Blank glyphs (space, no-break space) still carry the font's advance, so
+    // spacing matches the DOM editor exactly.
+    let top = 0,
+      bottom = 0;
+    const rings = flattenPath(glyph.getPath(0, 0, font.unitsPerEm), scale);
+    if (rings.length) {
+      top = -Infinity;
+      bottom = Infinity;
+      for (const r of rings) {
+        for (let i = 1; i < r.length; i += 2) {
+          if (r[i] > top) top = r[i];
+          if (r[i] < bottom) bottom = r[i];
+        }
+      }
+    }
+    return { advance: (glyph.advanceWidth || 0) * scale, rings, top, bottom };
+  }
+
+  async function install(buf) {
     try {
-      const { parse: parseFont } = await import('opentype.js');
-      font = parseFont(buffer);
-      scale = scaleOf(font);
+      const mod = await import('opentype.js');
+      const parseFont = mod.parse || mod.default?.parse || mod['module.exports']?.parse;
+      if (typeof parseFont !== 'function') throw new Error('opentype.js parse unavailable');
+      const parsed = parseFont(buf);
+      font = parsed;
+      buffer = buf;
+      scale = scaleOf(parsed);
+      version++;
       cache.clear();
+      byId.clear();
+      support.clear();
       return true;
     } catch {
       font = null;
+      buffer = null;
       return false;
     }
   }
 
   return {
     loaded: () => !!font,
+    version: () => version,
 
     /** Parse and install font data (also the test hook). */
     install,
@@ -114,32 +151,57 @@ export function createOutlineFont(url, scaleOf) {
       return loadPromise;
     },
 
-    /** { advance, rings, top, bottom } in glyph units, or null. */
+    /** True when the font has a real (non-.notdef) glyph for a code point. */
+    hasGlyph(cp) {
+      if (!font) return false;
+      if (support.has(cp)) return support.get(cp);
+      let ok = false;
+      try {
+        ok = font.charToGlyphIndex(String.fromCodePoint(cp)) !== 0;
+      } catch {
+        ok = false;
+      }
+      support.set(cp, ok);
+      return ok;
+    },
+
+    /** { advance, rings, top, bottom } in glyph units by code point, or null. */
     glyph(cp) {
       if (!font) return null;
       if (cache.has(cp)) return cache.get(cp);
       let entry = null;
       try {
         const g = font.charToGlyph(String.fromCodePoint(cp));
-        if (g && g.index !== 0) {
-          const rings = flattenPath(g.getPath(0, 0, font.unitsPerEm), scale);
-          if (rings.length) {
-            let top = -Infinity,
-              bottom = Infinity;
-            for (const r of rings) {
-              for (let i = 1; i < r.length; i += 2) {
-                if (r[i] > top) top = r[i];
-                if (r[i] < bottom) bottom = r[i];
-              }
-            }
-            entry = { advance: g.advanceWidth * scale, rings, top, bottom };
-          }
-        }
+        if (g && g.index !== 0) entry = buildGlyph(g);
       } catch {
         entry = null;
       }
       cache.set(cp, entry);
       return entry;
     },
+
+    /** { advance, rings, top, bottom } in glyph units by font glyph id, or null. */
+    glyphById(gid) {
+      if (!font || gid <= 0) return null;
+      if (byId.has(gid)) return byId.get(gid);
+      let entry = null;
+      try {
+        const g = font.glyphs.get(gid);
+        if (g && g.index === gid) entry = buildGlyph(g);
+      } catch {
+        entry = null;
+      }
+      byId.set(gid, entry);
+      return entry;
+    },
+
+    /** Raw font data HarfBuzz shapes with, or null before the font arrives. */
+    shapingData() {
+      if (!font || !buffer) return null;
+      return { buffer, upem: font.unitsPerEm, scale };
+    },
+
+    /** A blank glyph entry (used for zero-width placeholders). */
+    blank: NO_GLYPH,
   };
 }

@@ -38,10 +38,46 @@ describe('Arabic shaping', () => {
     const ltr = shapeText('ABC مرحبا');
     expect(ltr.slice(0, 4)).toEqual([0x41, 0x42, 0x43, 0x20]);
     expect(ltr.at(-1)).toBe(arabForm(0x0645, 2));
-    // Arabic first: the whole line is right-to-left, Latin trails on the left reading order.
+    // Arabic first: the whole line is right-to-left, so the Latin run sits on
+    // the left and the space stays between the two runs (not at the far left).
     const rtl = shapeText('مرحبا ABC');
-    expect(rtl.slice(0, 4)).toEqual([0x20, 0x41, 0x42, 0x43]);
+    expect(rtl.slice(0, 4)).toEqual([0x41, 0x42, 0x43, 0x20]);
     expect(rtl.at(-1)).toBe(arabForm(0x0645, 2));
+  });
+
+  it('keeps English words and numbers intact inside an Arabic line', () => {
+    const mixed = shapeText('مرحبا 123 عالم');
+    // The second Arabic word is on the left, the first on the right; the
+    // number stays "123" left-to-right between them.
+    expect(mixed[0]).toBe(arabForm(0x0645, 1)); // final م of عالم (leftmost)
+    const d = mixed.indexOf(0x31);
+    expect(mixed.slice(d, d + 3)).toEqual([0x31, 0x32, 0x33]);
+    expect(mixed.at(-1)).toBe(arabForm(0x0645, 2)); // initial م of مرحبا (rightmost)
+    // A Latin word and its trailing punctuation in an Arabic sentence:
+    // "اسمي Ali." reads right-to-left as Arabic, then Ali., so "." is leftmost.
+    const s = shapeText('اسمي Ali.');
+    expect(s.slice(0, 5)).toEqual([0x2e, 0x41, 0x6c, 0x69, 0x20]);
+  });
+
+  it('keeps decimals and percent signs attached to their number', () => {
+    const dec = shapeText('سعر 3.14 دينار');
+    const d = dec.indexOf(0x33);
+    expect(dec.slice(d, d + 4)).toEqual([0x33, 0x2e, 0x31, 0x34]);
+    const pct = shapeText('نسبة 50%');
+    const p = pct.indexOf(0x35);
+    expect(pct.slice(p, p + 3)).toEqual([0x35, 0x30, 0x25]);
+  });
+
+  it('mirrors brackets in right-to-left runs', () => {
+    // Latin inside brackets in an Arabic sentence keeps (Ali), not )Ali(.
+    const a = shapeText('مرحبا (Ali)');
+    expect(a.slice(0, 5)).toEqual([0x28, 0x41, 0x6c, 0x69, 0x29]);
+    // Arabic inside brackets in an Arabic sentence: the whole "(عالم)" is on
+    // the left, opening bracket on the left and closing on the right.
+    const b = shapeText('مرحبا (عالم)');
+    expect(b[0]).toBe(0x28);
+    expect(b[5]).toBe(0x29);
+    expect(b[6]).toBe(0x20);
   });
 
   it('combining marks ride along with zero advance', () => {
@@ -119,8 +155,9 @@ describe('Arabic outline font (Amiri)', () => {
   });
 
   it('measures with the font advances', () => {
-    // U+FE8F (beh isolated) advance is 926 font units; 1 glyph unit = 0.7 em = 700 units.
-    expect(measureText('ب', 10)).toBeCloseTo((926 / 700) * 10, 6);
+    // U+FE8F (beh isolated) advance is 926 font units; one em is 1000 units
+    // and equals 2048/1409 text heights (the shared DOM editor em).
+    expect(measureText('ب', 10)).toBeCloseTo((926 * (2048 / 1409) * 10) / 1000, 6);
   });
 
   it('places combining marks above their base glyph', () => {
@@ -161,6 +198,11 @@ describe('Latin outline font (Arimo)', () => {
     expect(measureText('H', 10)).toBeCloseTo((1479 / 1409) * 10, 4);
   });
 
+  it('uses the Latin space advance from Arimo, not the stroke fallback', () => {
+    // Arimo space is 569 units at upem 2048 / cap height 1409.
+    expect(measureText('a b', 10) - measureText('ab', 10)).toBeCloseTo((569 / 1409) * 10, 6);
+  });
+
   it('keeps the mono style on stroke glyphs', () => {
     const { strokes, fills } = layoutText(text('Hello'), 'mono');
     expect(fills).toHaveLength(0);
@@ -171,5 +213,34 @@ describe('Latin outline font (Arimo)', () => {
     // U+2300 (⌀) is not in the Latin subset: the stroke glyph still draws it.
     const { strokes } = layoutText(text('⌀'));
     expect(strokes.length).toBeGreaterThan(0);
+  });
+
+  it('draws mixed Arabic, English and numbers as outlines with no fallback strokes', () => {
+    const { strokes, fills } = layoutText(text('مهدي CAD 2026 — تصميم'));
+    expect(strokes).toHaveLength(0);
+    expect(fills.length).toBeGreaterThan(10);
+  });
+
+  it('covers every Arabic letter form, mark, digit and punctuation with Amiri', () => {
+    const amiri = [
+      'أبتثجحخدذرزسشصضطظعغفقكلمنهوي',
+      'ءآأؤإئابةتثجحخدذرزسشصضطظعغفقكلمنهوىي',
+      'ًٌٍَُِّْٰ',
+      '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹',
+      '،؛؟٪٫٬',
+      'لا لأ لإ لآ',
+    ];
+    for (const value of amiri) {
+      const { strokes, fills } = layoutText(text(value));
+      expect(strokes, value).toHaveLength(0);
+      expect(fills.length, value).toBeGreaterThan(0);
+    }
+  });
+
+  it('covers Latin letters, digits, punctuation and symbols with Arimo', () => {
+    const value = "The quick brown fox 0123456789 .,:;/()[]{}<>%°±×÷#@!?_-=+*&^~|$'";
+    const { strokes, fills } = layoutText(text(value));
+    expect(strokes).toHaveLength(0);
+    expect(fills.length).toBeGreaterThan(50);
   });
 });
